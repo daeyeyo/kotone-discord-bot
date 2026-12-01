@@ -136,7 +136,7 @@ export function ProfileHeader({
               {profile.como.toLocaleString()}
             </p>
             <p className="text-[11px] text-zinc-500">
-              {profile.dust.toLocaleString()} Dust
+              {profile.dust.toLocaleString()} Card Dust
             </p>
           </div>
 

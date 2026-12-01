@@ -22,12 +22,12 @@ async def _burn_serial_autocomplete(interaction, current):
     name="burn",
     autocomplete={"serial": _burn_serial_autocomplete},
     descriptions={
-        "serial": "Single card serial to burn for COMO and Objekt Dust.",
+        "serial": "Single card serial to burn for COMO and Card Dust.",
         "serials": "Space- or comma-separated card serials to burn (up to 25).",
     },
 )
 async def burn_cards(ctx, serial: str = None, serials: str = None):
-    """Recycle unwanted cards into COMO and Objekt Dust."""
+    """Recycle unwanted cards into COMO and Card Dust."""
     raw_serials = []
     if serial and serial.strip():
         raw_serials.append(serial.strip())
@@ -79,7 +79,7 @@ async def burn_cards(ctx, serial: str = None, serials: str = None):
         description=(
             f"Burn **{len(selected_cards)}** "
             f"{'card' if len(selected_cards) == 1 else 'cards'} permanently?\n"
-            f"You will receive **+{total_como:,} COMO** and **+{total_dust:,} Objekt Dust**."
+            f"You will receive **+{total_como:,} COMO** and **+{total_dust:,} Card Dust**."
         ),
         color=0xff6b8b,
     )
@@ -107,8 +107,8 @@ def get_db_cursor():
 @slash_command(
     name="craft",
     descriptions={
-        "era": "Optional era filter for your crafted Objekt Pack.",
-        "member": "Optional member filter for your crafted Objekt Pack.",
+        "era": "Optional era filter for your crafted Card Pack.",
+        "member": "Optional member filter for your crafted Card Pack.",
     },
 )
 async def craft_card(
@@ -121,7 +121,7 @@ async def craft_card(
         "Shion", "Chaewon", "Sullin", "Seoah", "Jiyeon",
     ] = None,
 ):
-    """Spend 500 Objekt Dust to craft a guaranteed Epic, Legendary, or Mythic card."""
+    """Spend 500 Card Dust to craft a guaranteed Epic, Legendary, or Mythic card."""
     member_code = None
     if member is not None:
         member_code = next(
@@ -148,13 +148,13 @@ async def craft_card(
         return
     except (sqlite3.Error, RuntimeError) as error:
         print(f"Error while crafting dust pack: {error}")
-        await ctx.reply("Couldn't craft an Objekt Pack due to an error.")
+        await ctx.reply("Couldn't craft a Card Pack due to an error.")
         return
 
     embed = discord.Embed(
-        title="✨ Objekt Pack Crafted!",
+        title="✨ Card Pack Crafted!",
         description=(
-            f"{ctx.author.mention} spent **{DUST_PACK_COST:,} Objekt Dust** and "
+            f"{ctx.author.mention} spent **{DUST_PACK_COST:,} Card Dust** and "
             f"crafted **{crafted['rarity']} {crafted['full_name']}** (`{crafted['serial']}`)!"
         ),
         color=0xff6b8b,
@@ -163,7 +163,7 @@ async def craft_card(
     embed.add_field(name="Rarity", value=crafted["rarity"], inline=True)
     embed.add_field(
         name="Remaining Dust",
-        value=f"**{crafted['remaining_dust']:,} Objekt Dust**",
+        value=f"**{crafted['remaining_dust']:,} Card Dust**",
         inline=True,
     )
     image_url = get_card_image(

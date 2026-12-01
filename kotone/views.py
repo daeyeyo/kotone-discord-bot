@@ -972,7 +972,7 @@ class BurnConfirmationView(View):
                     f"{interaction.user.mention} recycled **{count}** "
                     f"{'card' if count == 1 else 'cards'}!\n"
                     f"Earned **+{result['total_como']:,} COMO** and "
-                    f"**+{result['total_dust']:,} Objekt Dust**."
+                    f"**+{result['total_dust']:,} Card Dust**."
                 ),
                 color=0xff6b8b,
             )
@@ -982,8 +982,8 @@ class BurnConfirmationView(View):
                 inline=True,
             )
             embed.add_field(
-                name="Objekt Dust",
-                value=f"**{result['new_dust']:,} Dust**",
+                name="Card Dust",
+                value=f"**{result['new_dust']:,} Card Dust**",
                 inline=True,
             )
             await interaction.message.edit(content=None, embed=embed, view=None)

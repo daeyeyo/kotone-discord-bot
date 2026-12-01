@@ -177,7 +177,7 @@ async def balance(ctx, user: discord.Member = None):
             como = result[0] or 0
             dust = result[1] or 0
             await ctx.reply(
-                f"{user.display_name} has **{como:,} COMO** and **{dust:,} Objekt Dust**"
+                f"{user.display_name} has **{como:,} COMO** and **{dust:,} Card Dust**"
             )
         else:
             if user.id == ctx.author.id:

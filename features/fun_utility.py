@@ -213,7 +213,7 @@ async def profile(ctx, user: discord.Member = None, user_id: str = None):
             "",
             "**Info:**",
             f"💰 **Balance:** {(user_row[0] or 0) if user_row else 0:,} COMO",
-            f"✨ **Objekt Dust:** {(user_row[4] or 0) if user_row else 0:,}",
+            f"✨ **Card Dust:** {(user_row[4] or 0) if user_row else 0:,}",
             f"🎴 **Cards:** {card_count}",
             f"🔥 **Streak:** {(user_row[1] or 0) if user_row else 0} days",
             f"🎯 **Target:** {format_target(target) if target else 'None set'}",

@@ -931,7 +931,7 @@ def get_burn_selection(cursor, user_id, serials):
 
 
 def burn_owned_cards(user_id, username, serials):
-    """Burn selected cards in exchange for COMO and Objekt Dust."""
+    """Burn selected cards in exchange for COMO and Card Dust."""
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("BEGIN IMMEDIATE")
@@ -977,7 +977,7 @@ def burn_owned_cards(user_id, username, serials):
 
 
 def craft_dust_pack(user_id, username, era=None, member_code=None):
-    """Spend Objekt Dust to craft a guaranteed Epic+ photocard."""
+    """Spend Card Dust to craft a guaranteed Epic+ photocard."""
     if era is not None and era not in ERAS:
         raise ValueError(f"Unknown era `{era}`.")
     if member_code is not None and member_code not in S_MEMBERS:
@@ -999,7 +999,7 @@ def craft_dust_pack(user_id, username, era=None, member_code=None):
         current_dust = user_row[0] if user_row else 0
         if current_dust < DUST_PACK_COST:
             raise ValueError(
-                f"Crafting an Objekt Pack costs **{DUST_PACK_COST:,} Objekt Dust** "
+                f"Crafting a Card Pack costs **{DUST_PACK_COST:,} Card Dust** "
                 f"(you have **{current_dust:,}**). Burn spare cards with `/burn`."
             )
 
@@ -1010,7 +1010,7 @@ def craft_dust_pack(user_id, username, era=None, member_code=None):
             (username, DUST_PACK_COST, user_id, DUST_PACK_COST),
         )
         if cursor.rowcount != 1:
-            raise ValueError("Insufficient Objekt Dust.")
+            raise ValueError("Insufficient Card Dust.")
 
         rarities = list(DUST_PACK_RARITY_WEIGHTS.keys())
         weights = list(DUST_PACK_RARITY_WEIGHTS.values())
