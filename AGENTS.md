@@ -4,7 +4,7 @@ Guide for AI coding assistants working on this repo. Read this first and open on
 
 ## What this is
 
-A Discord bot (Python, discord.py 2.7.1) for a tripleS card collecting game. Players drop, merge, trade, train, perform and hunt cards with slash commands. Data lives in SQLite (`kpop_cards.db`). The bot runs in Docker on a server and on a developer's Windows PC. A companion website in `web/` reads the same database.
+A Discord bot (Python, discord.py 2.7.1) for a tripleS card collecting game. Players drop, merge, burn, craft, trade, train, perform, stage and hunt cards with slash commands. Data lives in SQLite (`kpop_cards.db`). The bot runs in Docker on a server and on a developer's Windows PC. A companion website in `web/` uses the same database.
 
 - Libraries are pinned in `requirements.txt` (discord.py 2.7.1, Pillow 12.3.0, python-dotenv 1.2.4).
 - Local Python is 3.10, the server runs 3.12. Write code that works on both.
@@ -16,16 +16,16 @@ A Discord bot (Python, discord.py 2.7.1) for a tripleS card collecting game. Pla
 | Path | What is in it |
 |---|---|
 | `bot.py` | Short entry file (about 55 lines). Loads `.env`, imports `kotone.client`, `kotone.events` and `features`, then runs the bot. Also holds the Windows single-instance lock. Do not add logic here. |
-| `kotone/client.py` | Bot client (`bot`), `slash_command` decorator, command registries, post-command hooks, owner check (`is_bot_owner`), Discord name lookup (`resolve_discord_user_info`), status embeds (`build_status_embed`, `send_status`, "Offline" in `close()`, SIGTERM handler) |
-| `kotone/config.py` | Shared constants: rarities, spin limits, member lists, minigames |
-| `kotone/db.py` | `get_db`, `init_db` and the table migrations, username and display name sync, the in-memory AFK cache |
+| `kotone/client.py` | Bot client (`bot`), `slash_command` decorator, command registries, post-command hooks, owner check (`is_bot_owner`), Discord name lookup (`resolve_discord_user_info`), `[AFK] ` nickname helpers (`add_afk_nickname`, `remove_afk_nickname`, `preferred_discord_display_name`), status embeds (`build_status_embed`, `send_status`, "Offline" in `close()`, SIGTERM handler) |
+| `kotone/config.py` | Shared constants: rarities, spin limits, merge/burn/craft/stage/market settings, member lists, minigames |
+| `kotone/db.py` | `get_db`, `init_db` and the table migrations (including `users.dust` and `user_stage_lineups`), username and display name sync, the in-memory AFK cache, and stale unclaimed card cleanup |
 | `kotone/cooldowns.py` | Cooldowns and the reminder loop |
 | `kotone/shop.py` | Shop items, boosters, daily streak |
-| `kotone/game.py` | Card generation, spin, merge, targets |
+| `kotone/game.py` | Card generation, spin, merge, burn, craft, training, perform, stage, hunt, market tax, targets |
 | `kotone/images.py` | Card images, collages, drop embeds |
 | `kotone/views.py` | Buttons, menus, help, and the collection embed builders (large file, open only if the task is about views) |
 | `kotone/events.py` | `on_ready` (posts "Online" once per process), `on_message`, error handler, the post-command hook that saves Discord names |
-| `features/*.py` | Slash commands: binder, cards, economy, fun_utility, hunt, leaderboard, market, training, trivia |
+| `features/*.py` | Slash commands: binder, cards, economy, fun_utility, hunt, leaderboard, market, recycle (`/burn`, `/craft`), training (`/train`, `/perform`, `/stage`), trivia (plus `_helpers.py` for shared autocomplete helpers, not imported in `features/__init__.py`) |
 | `features/__init__.py` | Imports every features file. It sets the command registration order. |
 | `eras.py` | Card data and image links (large data file, search it, do not read it whole) |
 | `triples_trivia.json` | Trivia questions |
@@ -50,7 +50,7 @@ A Discord bot (Python, discord.py 2.7.1) for a tripleS card collecting game. Pla
 
 - Use explicit imports. Never use `from x import *`.
 - Imports flow one way. `client`, `config`, `db` and `images` import nothing else from `kotone/`. `cooldowns` uses `client` and `db`. `shop` uses `cooldowns` and `db`. `game` uses `config`, `cooldowns`, `db` and `shop`. `views` uses `client`, `config`, `cooldowns`, `db`, `game` and `images`. `events` uses `client`, `cooldowns` and `db`. Nothing in `kotone/` may import `bot` or `features`.
-- Commands are registered with the `slash_command` decorator from `kotone/client.py`. Each alias is a separate top-level command, and the binder group counts once (its subcommands do not). The bot has 53 commands today, and CI fails if the count drops.
+- Commands are registered with the `slash_command` decorator from `kotone/client.py`. Each alias is a separate top-level command, and the binder group counts once (its subcommands do not). The bot has 56 commands today, and CI fails if the count drops.
 - Shared state: there is one client (`bot` in `kotone/client.py`) and two shared registries (`SLASH_COMMANDS`, `SLASH_COMMAND_ALIASES`). `features/binder.py` adds its group to `SLASH_COMMANDS` by hand. The reminder loop starts in `on_ready` (`kotone/events.py`). Code that must run after every command appends to `bot._post_command_hooks`; a failing hook is logged and does not break the command.
 - Keep `load_dotenv()` in `bot.py`. It searches for `.env` starting from the folder of the file that calls it.
 - Keep the existing line endings (CRLF) and style. Do not reformat or reorder code you were not asked to change.
@@ -70,17 +70,17 @@ A Discord bot (Python, discord.py 2.7.1) for a tripleS card collecting game. Pla
 
 - Card images must be hosted on the project's Cloudflare R2 bucket (`pub-6b36c51f5c9a4d9c884ee896543879d9.r2.dev`).
 - Never use `file:///`, `C:\`, `example.com`, or Discord links (`cdn.discordapp.com`, `media.discordapp.net`). Discord links expire.
-- `get_card_image` ignores `example.com` placeholders for animated images. Do not remove that check.
-- Existing data does not follow these rules yet. `eras.py` still has some expired Discord links and `example.com` placeholders, and `get_card_image` falls back to an `example.com` URL for unknown cards. `kotone/events.py` also has hard-coded Discord, Tenor and Klipy links. Replace links when you touch a card. Do not copy them.
+- `get_card_image` ignores `example.com` placeholders and expiring Discord CDN URLs (`cdn.discordapp.com`, `media.discordapp.net`), returning `None` when no valid URL is available (callers guard `set_image` / `set_thumbnail`). Do not remove those checks.
+- Existing data does not follow these rules yet. `eras.py` still has some expired Discord links and `example.com` placeholders. `kotone/events.py` also has hard-coded Discord, Tenor and Klipy links. Replace links when you touch a card. Do not copy them.
 
 ## Run and test locally
 
 1. Create `.env` with `DISCORD_TOKEN=` set to a test bot token. Never use the live token.
 2. `python -m pip install -r requirements.txt`
-3. Start with `Start Bot.bat` or `python bot.py`. It should print "Synced 53 slash commands".
+3. Start with `Start Bot.bat` or `python bot.py`. It should print "Synced 56 slash commands".
 4. Check changed `.py` files with `python -m py_compile <file>`.
 
-The website runs on its own: in `web/`, copy `.env.example` to `.env.local`, then `npm install` and `npm run dev`. It needs Node.js 22.13 or newer (it uses the built-in `node:sqlite`). It opens the database read-only; never make it write to `kpop_cards.db`.
+The website runs on its own: in `web/`, copy `.env.example` to `.env.local`, then `npm install` and `npm run dev`. It needs Node.js 22.13 or newer (it uses the built-in `node:sqlite`). By default it opens `kpop_cards.db` strictly read-only (`ENABLE_WEB_WRITES=false`); when `ENABLE_WEB_WRITES=true`, `web/src/lib/db/mutations.ts` uses short SQLite WAL `BEGIN IMMEDIATE` transactions for binder, profile, and marketplace actions.
 
 ## Git rules
 
