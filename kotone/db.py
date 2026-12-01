@@ -247,6 +247,7 @@ def init_db():
                       daily_streak INTEGER DEFAULT 0,
                       last_daily TEXT,
                       como INTEGER DEFAULT 0,
+                      dust INTEGER NOT NULL DEFAULT 0,
                       display_name TEXT,
                       custom_display_name INTEGER NOT NULL DEFAULT 0)''')
         
@@ -337,6 +338,12 @@ def init_db():
                      (user_id INTEGER PRIMARY KEY,
                       bio TEXT NOT NULL,
                       FOREIGN KEY(user_id) REFERENCES users(user_id))''')
+        c.execute('''CREATE TABLE IF NOT EXISTS user_stage_lineups
+                     (user_id INTEGER PRIMARY KEY,
+                      vocals_serial TEXT NOT NULL,
+                      dance_serial TEXT NOT NULL,
+                      rap_serial TEXT NOT NULL,
+                      FOREIGN KEY(user_id) REFERENCES users(user_id))''')
         
         # --- NEW: Market listings table ---
         c.execute('''CREATE TABLE IF NOT EXISTS market_listings
@@ -369,6 +376,10 @@ def init_db():
             c.execute(
                 "ALTER TABLE users ADD COLUMN custom_display_name "
                 "INTEGER NOT NULL DEFAULT 0"
+            )
+        if 'dust' not in user_columns:
+            c.execute(
+                "ALTER TABLE users ADD COLUMN dust INTEGER NOT NULL DEFAULT 0"
             )
 
         c.execute(
@@ -408,5 +419,16 @@ def init_db():
         c.execute('''CREATE INDEX IF NOT EXISTS idx_cards_binder
                      ON cards(owner_id, in_binder)''')
         load_afk_cache(conn)
+
+
+def cleanup_stale_unclaimed_cards():
+    """Remove stale unclaimed drop cards left behind by interrupted runs."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM cards WHERE owner_id IS NULL AND obtained_at IS NULL"
+        )
+        return cursor.rowcount
+
 
 init_db()

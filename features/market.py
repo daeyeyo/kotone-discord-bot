@@ -3,15 +3,29 @@ import sqlite3
 import discord
 from discord.ui import Button, View
 from eras import ERAS
+from features._helpers import autocomplete_owned_serials
 from kotone.client import (
     format_fallback_display_name,
     resolve_discord_user_info,
     slash_command,
 )
+from kotone.config import (
+    MARKET_TAX_RATE,
+    MAX_MARKET_PRICE,
+    MEMBER_SPECIALTY,
+    RARITY_ABILITY_ROLLS,
+)
 from kotone.db import (
     get_db,
     sync_user_username,
 )
+from kotone.game import calculate_market_tax
+
+
+async def _list_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(
+        interaction, current, exclude_binder=True, exclude_listed=True
+    )
 
 @slash_command(
     name='market',
@@ -25,9 +39,11 @@ async def market(ctx):
         with get_db() as conn:
             c = conn.cursor()
             query = '''SELECT m.card_serial, m.price, m.seller_id, m.listed_at,
-                              c.member_code, c.era, c.rarity
+                              c.member_code, c.era, c.rarity,
+                              s.skill, s.points
                        FROM market_listings m
-                       JOIN cards c ON m.card_serial = c.serial'''
+                       JOIN cards c ON m.card_serial = c.serial
+                       LEFT JOIN card_skill_points s ON c.serial = s.card_serial'''
             if own_listings_only:
                 query += " WHERE m.seller_id=?"
             query += " ORDER BY m.listed_at DESC"
@@ -92,7 +108,17 @@ async def market(ctx):
                 self.current_page = 0
                 self.items_per_page = 5
                 self.total_pages = (len(listings) + self.items_per_page - 1) // self.items_per_page
+                self.message = None
                 self.update_buttons()
+
+            async def on_timeout(self):
+                for child in self.children:
+                    child.disabled = True
+                if self.message is not None:
+                    try:
+                        await self.message.edit(view=self)
+                    except discord.HTTPException:
+                        pass
 
             def update_buttons(self):
                 self.children[0].disabled = self.current_page == 0
@@ -111,7 +137,7 @@ async def market(ctx):
                 start = self.current_page * self.items_per_page
                 end = min(start + self.items_per_page, len(self.listings))
                 for i in range(start, end):
-                    serial, price, seller_id, listed_at, member_code, era, rarity = self.listings[i]
+                    serial, price, seller_id, listed_at, member_code, era, rarity, skill_name, skill_points = self.listings[i]
                     try:
                         member_name = ERAS[era]['members'][member_code]['name']
                         era_name = ERAS[era]['name']
@@ -124,9 +150,19 @@ async def market(ctx):
                             format_fallback_display_name(seller_id)
                         ),
                     )
+                    resolved_skill = skill_name or MEMBER_SPECIALTY.get(member_code, "Vocals")
+                    skill_cap = RARITY_ABILITY_ROLLS.get(rarity, RARITY_ABILITY_ROLLS["Common"])["cap"]
+                    skill_text = (
+                        f"{resolved_skill} {skill_points}/{skill_cap}"
+                        if skill_points is not None
+                        else f"{resolved_skill} (cap {skill_cap})"
+                    )
                     embed.add_field(
                         name=f"{serial} - {member_name}",
-                        value=f"Era: {era_name} • Rarity: {rarity}\nPrice: **{price} COMO** • Seller: {seller_name}",
+                        value=(
+                            f"Era: {era_name} • Rarity: {rarity} • Skill: {skill_text}\n"
+                            f"Price: **{price:,} COMO** • Seller: {seller_name}"
+                        ),
                         inline=False
                     )
                 return embed
@@ -151,18 +187,32 @@ async def market(ctx):
 
         view = MarketView(listings, ctx, seller_names)
         embed = view.get_embed()
-        await ctx.reply(embed=embed, view=view)
+        view.message = await ctx.reply(embed=embed, view=view)
 
     except Exception as e:
         print(f"Error in market command: {e}")
         await ctx.reply("An error occurred while fetching the market.")
 
 
-@slash_command(name='list')
+@slash_command(
+    name='list',
+    autocomplete={'serial': _list_serial_autocomplete},
+    descriptions={
+        'serial': 'Owned card serial to list for sale.',
+        'price': 'Listing price in COMO (5% market fee applies on sale).',
+    },
+)
 async def list_card(ctx, serial: str, price: int):
     """List a card for sale at a given price (COMO)."""
-    if price <= 0:
-        await ctx.reply("Price must be a positive integer!")
+    serial = serial.strip()
+    if not serial or len(serial) > 50:
+        await ctx.reply("Invalid serial number!")
+        return
+
+    if price <= 0 or price > MAX_MARKET_PRICE:
+        await ctx.reply(
+            f"Price must be a whole number between 1 and {MAX_MARKET_PRICE:,} COMO!"
+        )
         return
 
     user_id = ctx.author.id
@@ -205,7 +255,12 @@ async def list_card(ctx, serial: str, price: int):
             await ctx.reply(error_message)
             return
 
-        await ctx.reply(f"✅ Your card **{serial}** has been listed for **{price} COMO**!")
+        tax = calculate_market_tax(price)
+        net_proceeds = price - tax
+        await ctx.reply(
+            f"✅ Your card **{serial}** has been listed for **{price:,} COMO**! "
+            f"(A {int(MARKET_TAX_RATE * 100)}% market fee applies on sale → net **{net_proceeds:,} COMO**.)"
+        )
 
     except sqlite3.OperationalError as e:
         if "database is locked" in str(e):
@@ -220,6 +275,11 @@ async def list_card(ctx, serial: str, price: int):
 @slash_command(name='unlist')
 async def unlist_card(ctx, serial: str):
     """Remove your card from the market."""
+    serial = serial.strip()
+    if not serial or len(serial) > 50:
+        await ctx.reply("Invalid serial number!")
+        return
+
     user_id = ctx.author.id
     error_message = None
 
@@ -254,6 +314,11 @@ async def unlist_card(ctx, serial: str):
 @slash_command(name='buy')
 async def buy_card(ctx, serial: str):
     """Buy a card from the market using COMO."""
+    serial = serial.strip()
+    if not serial or len(serial) > 50:
+        await ctx.reply("Invalid serial number!")
+        return
+
     buyer_id = ctx.author.id
     error_message = None
     seller_id = None
@@ -278,16 +343,11 @@ async def buy_card(ctx, serial: str):
                     # 2. Get buyer's balance
                     c.execute("SELECT como FROM users WHERE user_id=?", (buyer_id,))
                     buyer_row = c.fetchone()
-                    buyer_balance = buyer_row[0] if buyer_row else 0
+                    buyer_balance = (buyer_row[0] or 0) if buyer_row else 0
                     if buyer_balance < price:
                         error_message = f"Insufficient COMO! You have {buyer_balance}, but the card costs {price}."
                     else:
-                        # 3. Get seller's balance
-                        c.execute("SELECT como FROM users WHERE user_id=?", (seller_id,))
-                        seller_row = c.fetchone()
-                        seller_balance = seller_row[0] if seller_row else 0
-
-                        # 4. Verify card still owned by seller (defensive)
+                        # 3. Verify card still owned by seller (defensive)
                         c.execute(
                             "SELECT owner_id, member_code, era, rarity FROM cards WHERE serial=?",
                             (serial,),
@@ -298,26 +358,42 @@ async def buy_card(ctx, serial: str):
                             conn.commit()
                             error_message = "The seller no longer owns this card. Listing removed."
                         else:
-                            card_data = card_owner[1:]
+                            # 4. Perform atomic debit, seller upsert credit, ownership transfer, and unlist
+                            c.execute(
+                                '''UPDATE users
+                                   SET como = COALESCE(como, 0) - ?
+                                   WHERE user_id = ? AND COALESCE(como, 0) >= ?''',
+                                (price, buyer_id, price),
+                            )
+                            if c.rowcount != 1:
+                                conn.rollback()
+                                error_message = (
+                                    f"Insufficient COMO! You have {buyer_balance}, "
+                                    f"but the card costs {price}."
+                                )
+                            else:
+                                card_data = card_owner[1:]
 
-                            # 5. Perform transaction
-                            new_buyer_balance = buyer_balance - price
-                            new_seller_balance = seller_balance + price
+                                tax = calculate_market_tax(price)
+                                seller_payout = price - tax
+                                c.execute(
+                                    '''INSERT INTO users (user_id, como)
+                                       VALUES (?, ?)
+                                       ON CONFLICT(user_id) DO UPDATE SET
+                                           como = COALESCE(users.como, 0) + excluded.como''',
+                                    (seller_id, seller_payout),
+                                )
 
-                            # Update balances
-                            c.execute("UPDATE users SET como=? WHERE user_id=?", (new_buyer_balance, buyer_id))
-                            c.execute("UPDATE users SET como=? WHERE user_id=?", (new_seller_balance, seller_id))
+                                # Transfer card ownership
+                                c.execute('''UPDATE cards
+                                             SET owner_id=?, obtained_at=?, in_binder=0
+                                             WHERE serial=?''',
+                                          (buyer_id, str(datetime.datetime.now()), serial))
 
-                            # Transfer card ownership
-                            c.execute('''UPDATE cards
-                                         SET owner_id=?, obtained_at=?, in_binder=0
-                                         WHERE serial=?''',
-                                      (buyer_id, str(datetime.datetime.now()), serial))
+                                # Remove listing
+                                c.execute("DELETE FROM market_listings WHERE card_serial=?", (serial,))
 
-                            # Remove listing
-                            c.execute("DELETE FROM market_listings WHERE card_serial=?", (serial,))
-
-                            conn.commit()
+                                conn.commit()
 
         if error_message is not None:
             await ctx.reply(error_message)
@@ -334,9 +410,12 @@ async def buy_card(ctx, serial: str):
         except KeyError:
             card_desc = serial
 
+        tax = calculate_market_tax(price)
+        seller_payout = price - tax
+        fee_note = f" (seller received **{seller_payout:,} COMO** after {tax:,} market fee)" if tax else ""
         await ctx.reply(
             f"✅ Purchase successful! {ctx.author.mention} bought **{card_desc}** ({serial}) "
-            f"for **{price} COMO** from <@{seller_id}>."
+            f"for **{price:,} COMO** from <@{seller_id}>.{fee_note}"
         )
 
     except sqlite3.OperationalError as e:

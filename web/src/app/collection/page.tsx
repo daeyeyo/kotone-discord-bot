@@ -4,6 +4,7 @@ import { auth, isDiscordAuthConfigured, signInWithDiscord } from "@/auth";
 import { PlayerCollectionView } from "@/components/PlayerCollectionView";
 import { ProfileHeader } from "@/components/ProfileHeader";
 import { getEraCompletion, getPlayerCards } from "@/lib/db/cards";
+import { isWebWritesEnabled } from "@/lib/db/client";
 import { getPlayerProfile } from "@/lib/db/players";
 import {
   formatFallbackDisplayName,
@@ -111,6 +112,7 @@ export default async function CollectionPage() {
     user.name ??
     user.username ??
     formatFallbackDisplayName(profile.userId);
+  const writesEnabled = isWebWritesEnabled();
 
   return (
     <div className="space-y-8">
@@ -119,6 +121,7 @@ export default async function CollectionPage() {
         displayName={resolvedDisplayName}
         avatarUrl={user.image}
         isOwnProfile
+        writesEnabled={writesEnabled}
       />
 
       {!profile.existsInDb ? (
@@ -135,7 +138,12 @@ export default async function CollectionPage() {
           </p>
         </div>
       ) : (
-        <PlayerCollectionView cards={cards} eraCompletion={eraCompletion} />
+        <PlayerCollectionView
+          cards={cards}
+          eraCompletion={eraCompletion}
+          isOwnProfile
+          writesEnabled={writesEnabled}
+        />
       )}
     </div>
   );

@@ -15,12 +15,14 @@ import {
   formatFallbackDisplayName,
   getStoredDisplayName,
 } from "@/lib/player-names";
+import { ProfileSettingsModal } from "./ProfileSettingsModal";
 
 interface ProfileHeaderProps {
   profile: PlayerProfile;
   displayName?: string | null;
   avatarUrl?: string | null;
   isOwnProfile?: boolean;
+  writesEnabled?: boolean;
 }
 
 function formatDuration(seconds: number): string {
@@ -28,10 +30,12 @@ function formatDuration(seconds: number): string {
   const days = Math.floor(s / 86400);
   const hours = Math.floor((s % 86400) / 3600);
   const minutes = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
   const parts: string[] = [];
   if (days) parts.push(`${days}d`);
   if (hours) parts.push(`${hours}h`);
-  if (minutes || parts.length === 0) parts.push(`${minutes}m`);
+  if (minutes) parts.push(`${minutes}m`);
+  if (parts.length === 0) parts.push(`${secs}s`);
   return parts.join(" ");
 }
 
@@ -40,6 +44,7 @@ export function ProfileHeader({
   displayName,
   avatarUrl,
   isOwnProfile = false,
+  writesEnabled = false,
 }: ProfileHeaderProps) {
   const storedDbName = getStoredDisplayName(
     profile.displayName,
@@ -81,6 +86,9 @@ export function ProfileHeader({
                 <span className="rounded-full border border-[#ff6b8b]/40 bg-[#ff6b8b]/15 px-2.5 py-0.5 text-xs font-semibold text-[#ff9bb0]">
                   Your Binder
                 </span>
+              )}
+              {isOwnProfile && writesEnabled && (
+                <ProfileSettingsModal profile={profile} />
               )}
             </div>
 
@@ -126,6 +134,9 @@ export function ProfileHeader({
             </div>
             <p className="mt-1 text-xl font-extrabold text-white">
               {profile.como.toLocaleString()}
+            </p>
+            <p className="text-[11px] text-zinc-500">
+              {profile.dust.toLocaleString()} Card Dust
             </p>
           </div>
 
@@ -190,20 +201,37 @@ export function ProfileHeader({
           })}
         </div>
 
-        {isOwnProfile && profile.cooldowns.length > 0 && (
+        {isOwnProfile && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
-            <span className="inline-flex items-center gap-1 text-zinc-400">
-              <Timer className="h-3.5 w-3.5" />
-              Cooldowns:
+            <span className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[11px]">
+              Spins: {profile.spinsUsedToday}/{profile.spinDailyLimit} today
             </span>
-            {profile.cooldowns.map((cd) => (
-              <span
-                key={cd.type}
-                className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[11px]"
-              >
-                {cd.type}: {formatDuration(cd.remainingSeconds)}
+            {profile.effects.mergeDiscounts > 0 && (
+              <span className="rounded-lg border border-violet-400/35 bg-violet-500/10 px-2 py-0.5 text-[11px] text-violet-200">
+                Merge Discount ×{profile.effects.mergeDiscounts}
               </span>
-            ))}
+            )}
+            {profile.effects.extraDropSlots > 0 && (
+              <span className="rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2 py-0.5 text-[11px] text-cyan-200">
+                Extra Drop Slot ×{profile.effects.extraDropSlots}
+              </span>
+            )}
+            {profile.cooldowns.length > 0 && (
+              <>
+                <span className="inline-flex items-center gap-1 text-zinc-400">
+                  <Timer className="h-3.5 w-3.5" />
+                  Cooldowns:
+                </span>
+                {profile.cooldowns.map((cd) => (
+                  <span
+                    key={cd.type}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[11px]"
+                  >
+                    {cd.type}: {formatDuration(cd.remainingSeconds)}
+                  </span>
+                ))}
+              </>
+            )}
           </div>
         )}
 

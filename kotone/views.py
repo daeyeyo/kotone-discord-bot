@@ -26,6 +26,7 @@ from kotone.db import (
     get_db,
 )
 from kotone.game import (
+    burn_owned_cards,
     generate_card,
     merge_owned_cards,
     start_card_spin,
@@ -86,10 +87,16 @@ async def replace_remaining_drop_message(message, view):
                 view=next_view,
             )
 
-        await message.delete()
+        try:
+            await message.delete()
+        except discord.HTTPException:
+            pass
         original_message = getattr(view, "original_drop_message", None)
         if original_message is not None:
-            await original_message.delete()
+            try:
+                await original_message.delete()
+            except discord.HTTPException:
+                pass
             view.original_drop_message = None
 
         return new_message
@@ -110,15 +117,27 @@ class ClaimButton(Button):
                 ephemeral=True
             )
             return
-        
-        # Check claim cooldown
-        is_on_cooldown, remaining = check_cooldown(user_id, 'claim', 300)
-        if is_on_cooldown:
+        if dropper_id == user_id and getattr(self.view, "dropper_claimed", False):
             await interaction.response.send_message(
-                f"You're on cooldown! Please wait {remaining} seconds before claiming another card.",
-                ephemeral=True
+                "You have already claimed your maximum cards from this drop.",
+                ephemeral=True,
             )
             return
+
+        # Check claim cooldown (skip if dropper is on their 2nd Extra Drop Slot claim)
+        dropper_claims_allowed = getattr(self.view, "dropper_claims_allowed", 1)
+        dropper_claims_used = getattr(self.view, "dropper_claims_used", 0)
+        is_dropper_followup_claim = (
+            dropper_id == user_id and 0 < dropper_claims_used < dropper_claims_allowed
+        )
+        if not is_dropper_followup_claim:
+            is_on_cooldown, remaining = check_cooldown(user_id, 'claim', 300)
+            if is_on_cooldown:
+                await interaction.response.send_message(
+                    f"You're on cooldown! Please wait {remaining} seconds before claiming another card.",
+                    ephemeral=True
+                )
+                return
 
         await interaction.response.defer()
         
@@ -188,9 +207,6 @@ class ClaimButton(Button):
                 )
                 return
 
-            # Set claim cooldown outside the exclusive card transaction
-            set_cooldown(user_id, 'claim', 300)
-
             member_code, era, rarity = card_details
             claimed_card = {
                 "serial": self.card_serial,
@@ -207,31 +223,41 @@ class ClaimButton(Button):
                 [claimed_card],
                 show_full_name=True,
             )
-            claimed_embed.set_image(
-                url=get_card_image(
-                    era,
-                    member_code,
-                    rarity,
-                    animated=True,
-                )
+            claimed_image_url = get_card_image(
+                era,
+                member_code,
+                rarity,
+                animated=True,
             )
+            if claimed_image_url:
+                claimed_embed.set_image(url=claimed_image_url)
             await interaction.followup.send(
                 embed=claimed_embed,
             )
-            
+
             self.disabled = True
             if dropper_id == user_id:
-                self.view.dropper_claimed = True
-                self.view.stop()
-            for child in self.view.children:
-                if dropper_id == user_id:
-                    child.disabled = True
-            if dropper_id is None:
-                await replace_remaining_drop_message(
-                    interaction.message,
-                    self.view,
-                )
-            
+                claims_used = getattr(self.view, "dropper_claims_used", 0) + 1
+                self.view.dropper_claims_used = claims_used
+                if claims_used >= dropper_claims_allowed:
+                    set_cooldown(user_id, 'claim', 300)
+                    self.view.dropper_claimed = True
+                    for child in self.view.children:
+                        child.disabled = True
+                    self.view.stop()
+                else:
+                    try:
+                        await interaction.message.edit(view=self.view)
+                    except discord.HTTPException:
+                        pass
+            else:
+                set_cooldown(user_id, 'claim', 300)
+                if dropper_id is None:
+                    await replace_remaining_drop_message(
+                        interaction.message,
+                        self.view,
+                    )
+
             return
                 
         except sqlite3.Error as e:
@@ -396,14 +422,14 @@ class SpinView(View):
                     [reward_card],
                     show_full_name=True,
                 )
-                result_embed.set_image(
-                    url=get_card_image(
-                        reward_card["era"],
-                        reward_card["member_code"],
-                        reward_card["rarity"],
-                        animated=True,
-                    )
+                spin_image_url = get_card_image(
+                    reward_card["era"],
+                    reward_card["member_code"],
+                    reward_card["rarity"],
+                    animated=True,
                 )
+                if spin_image_url:
+                    result_embed.set_image(url=spin_image_url)
             for index, button in enumerate(self.children):
                 outcome = self.outcomes[index]
                 button.label = "💥" if outcome is None else outcome
@@ -427,7 +453,10 @@ class SpinView(View):
                 embed.description += (
                     "\n\n⌛ Spin expired. The wagered card was consumed."
                 )
-                await self.message.edit(embed=embed, view=self)
+                try:
+                    await self.message.edit(embed=embed, view=self)
+                except discord.HTTPException:
+                    pass
 
 
 class SpinConfirmationView(View):
@@ -465,13 +494,13 @@ class SpinConfirmationView(View):
             ),
             color=0xff6b8b,
         )
-        embed.set_thumbnail(
-            url=get_card_image(
-                self.wagered_card["era"],
-                self.wagered_card["member_code"],
-                rarity,
-            )
+        thumb_url = get_card_image(
+            self.wagered_card["era"],
+            self.wagered_card["member_code"],
+            rarity,
         )
+        if thumb_url:
+            embed.set_thumbnail(url=thumb_url)
         return embed
 
     async def interaction_check(self, interaction):
@@ -563,11 +592,14 @@ class SpinConfirmationView(View):
         for button in self.children:
             button.disabled = True
         if self.message is not None:
-            await self.message.edit(
-                content="Spin confirmation expired. Your card was not consumed.",
-                embed=None,
-                view=self,
-            )
+            try:
+                await self.message.edit(
+                    content="Spin confirmation expired. Your card was not consumed.",
+                    embed=None,
+                    view=self,
+                )
+            except discord.HTTPException:
+                pass
 
 
 class InventoryView(View):
@@ -587,6 +619,7 @@ class InventoryView(View):
         self.filter_labels = filter_labels or []
         self.current_page = 0
         self.items_per_page = 5
+        self.message = None
         member_select = InventoryMemberSelect(self)
         if member_select.options:
             self.add_item(member_select)
@@ -702,6 +735,15 @@ class InventoryView(View):
         self.update_buttons()
         await interaction.response.edit_message(embed=self.get_embed(), view=self)
 
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
 
 class InventoryMemberSelect(discord.ui.Select):
     def __init__(self, inventory_view):
@@ -747,6 +789,8 @@ class MergeConfirmationView(View):
         super().__init__(timeout=60)
         self.user_id = user_id
         self.serials = serials
+        self.resolved = False
+        self.lock = asyncio.Lock()
         self.message = None
 
     async def interaction_check(self, interaction):
@@ -759,76 +803,209 @@ class MergeConfirmationView(View):
         return True
 
     async def on_timeout(self):
-        for child in self.children:
-            child.disabled = True
-        if self.message is not None:
-            await self.message.edit(
-                content="Merge confirmation expired. No cards were changed.",
-                embed=None,
-                view=self,
-            )
+        async with self.lock:
+            if self.resolved:
+                return
+            self.resolved = True
+            for child in self.children:
+                child.disabled = True
+            if self.message is not None:
+                try:
+                    await self.message.edit(
+                        content="Merge confirmation expired. No cards were changed.",
+                        embed=None,
+                        view=self,
+                    )
+                except discord.HTTPException:
+                    pass
 
     @discord.ui.button(label="Confirm Merge", style=discord.ButtonStyle.success)
     async def confirm_button(self, interaction, button):
-        await interaction.response.edit_message(
-            content="Merging...",
-            embed=None,
-            view=None,
-        )
-        await asyncio.sleep(3)
-        try:
-            merged_card = merge_owned_cards(self.user_id, self.serials)
-        except ValueError as error:
-            await interaction.followup.send(str(error))
-            self.stop()
-            return
-        except sqlite3.Error as error:
-            print(f"Database error during card merge: {error}")
-            await interaction.followup.send(
-                "The merge couldn't be completed due to a database error."
+        await interaction.response.defer()
+        async with self.lock:
+            if self.resolved:
+                await interaction.followup.send(
+                    "This merge confirmation has already ended.",
+                    ephemeral=True,
+                )
+                return
+            self.resolved = True
+            await interaction.message.edit(
+                content="Merging...",
+                embed=None,
+                view=None,
             )
-            self.stop()
-            return
-        except RuntimeError as error:
-            print(f"Card merge failed: {error}")
-            await interaction.followup.send(
-                "The merge couldn't be completed. Please try again."
-            )
-            self.stop()
-            return
+            await asyncio.sleep(3)
+            try:
+                merged_card = merge_owned_cards(self.user_id, self.serials)
+            except ValueError as error:
+                await interaction.followup.send(str(error))
+                self.stop()
+                return
+            except sqlite3.Error as error:
+                print(f"Database error during card merge: {error}")
+                await interaction.followup.send(
+                    "The merge couldn't be completed due to a database error."
+                )
+                self.stop()
+                return
+            except RuntimeError as error:
+                print(f"Card merge failed: {error}")
+                await interaction.followup.send(
+                    "The merge couldn't be completed. Please try again."
+                )
+                self.stop()
+                return
 
-        rarity = merged_card["rarity"]
-        era = merged_card["era"]
-        member_code = merged_card["member_code"]
-        result_embed = create_drop_embed(
-            "🎉 Card Merged!",
-            (
-                f"Congratulations, {interaction.user.mention}! You earned "
-                f"**{rarity} {merged_card['name']}** "
-                f"({merged_card['serial']})."
-            ),
-            [merged_card],
-            show_full_name=True,
-        )
-        result_embed.set_image(
-            url=get_card_image(
+            rarity = merged_card["rarity"]
+            era = merged_card["era"]
+            member_code = merged_card["member_code"]
+            fee_paid = merged_card.get("como_fee", 0)
+            fee_note = f"\nMerge fee paid: **{fee_paid:,} COMO**" if fee_paid else ""
+            result_embed = create_drop_embed(
+                "🎉 Card Merged!",
+                (
+                    f"Congratulations, {interaction.user.mention}! You earned "
+                    f"**{rarity} {merged_card['name']}** "
+                    f"({merged_card['serial']}).{fee_note}"
+                ),
+                [merged_card],
+                show_full_name=True,
+            )
+            merge_image_url = get_card_image(
                 era,
                 member_code,
                 rarity,
                 animated=True,
             )
-        )
-        await interaction.followup.send(embed=result_embed)
-        self.stop()
+            if merge_image_url:
+                result_embed.set_image(url=merge_image_url)
+            await interaction.followup.send(embed=result_embed)
+            self.stop()
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger)
     async def cancel_button(self, interaction, button):
-        await interaction.response.edit_message(
-            content="Merge cancelled. No cards were changed.",
-            embed=None,
-            view=None,
-        )
-        self.stop()
+        await interaction.response.defer()
+        async with self.lock:
+            if self.resolved:
+                await interaction.followup.send(
+                    "This merge confirmation has already ended.",
+                    ephemeral=True,
+                )
+                return
+            self.resolved = True
+            await interaction.message.edit(
+                content="Merge cancelled. No cards were changed.",
+                embed=None,
+                view=None,
+            )
+            self.stop()
+
+
+class BurnConfirmationView(View):
+    def __init__(self, user_id, username, serials):
+        super().__init__(timeout=60)
+        self.user_id = user_id
+        self.username = username
+        self.serials = serials
+        self.resolved = False
+        self.lock = asyncio.Lock()
+        self.message = None
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "Only the person who started this burn can confirm it.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def on_timeout(self):
+        async with self.lock:
+            if self.resolved:
+                return
+            self.resolved = True
+            for child in self.children:
+                child.disabled = True
+            if self.message is not None:
+                try:
+                    await self.message.edit(
+                        content="Burn confirmation expired. No cards were removed.",
+                        embed=None,
+                        view=self,
+                    )
+                except discord.HTTPException:
+                    pass
+
+    @discord.ui.button(label="Confirm Burn", style=discord.ButtonStyle.danger)
+    async def confirm_button(self, interaction, button):
+        await interaction.response.defer()
+        async with self.lock:
+            if self.resolved:
+                await interaction.followup.send(
+                    "This burn confirmation has already ended.",
+                    ephemeral=True,
+                )
+                return
+            self.resolved = True
+            try:
+                result = burn_owned_cards(self.user_id, self.username, self.serials)
+            except ValueError as error:
+                await interaction.message.edit(content=str(error), embed=None, view=None)
+                self.stop()
+                return
+            except (sqlite3.Error, RuntimeError) as error:
+                print(f"Card burn failed: {error}")
+                await interaction.message.edit(
+                    content="The burn couldn't be completed. No cards were changed.",
+                    embed=None,
+                    view=None,
+                )
+                self.stop()
+                return
+
+            count = len(result["cards"])
+            embed = discord.Embed(
+                title="🔥 Cards Burned!",
+                description=(
+                    f"{interaction.user.mention} recycled **{count}** "
+                    f"{'card' if count == 1 else 'cards'}!\n"
+                    f"Earned **+{result['total_como']:,} COMO** and "
+                    f"**+{result['total_dust']:,} Card Dust**."
+                ),
+                color=0xff6b8b,
+            )
+            embed.add_field(
+                name="New COMO Balance",
+                value=f"**{result['new_como']:,} COMO**",
+                inline=True,
+            )
+            embed.add_field(
+                name="Card Dust",
+                value=f"**{result['new_dust']:,} Card Dust**",
+                inline=True,
+            )
+            await interaction.message.edit(content=None, embed=embed, view=None)
+            self.stop()
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel_button(self, interaction, button):
+        await interaction.response.defer()
+        async with self.lock:
+            if self.resolved:
+                await interaction.followup.send(
+                    "This burn confirmation has already ended.",
+                    ephemeral=True,
+                )
+                return
+            self.resolved = True
+            await interaction.message.edit(
+                content="Burn cancelled. No cards were changed.",
+                embed=None,
+                view=None,
+            )
+            self.stop()
 
 
 def create_collection_embed(
@@ -973,7 +1150,10 @@ class CollectionView(View):
         for child in self.children:
             child.disabled = True
         if self.message is not None:
-            await self.message.edit(view=self)
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
 
     async def show_rarity(self, interaction, rarity):
         self.selected_rarity = rarity
@@ -1025,9 +1205,9 @@ HELP_CATEGORIES = (
     (
         "🎴 Cards",
         (
-            "drop", "spin", "inventory", "view", "train", "perform", "hunt",
-            "merge", "collection", "dupes", "binder", "give", "target", "bias",
-            "bio", "profile", "stats", "leaderboard",
+            "drop", "spin", "inventory", "view", "train", "perform", "stage",
+            "hunt", "merge", "burn", "craft", "collection", "dupes", "binder",
+            "give", "target", "bias", "bio", "profile", "stats", "leaderboard",
         ),
     ),
     ("🏪 Market", ("market", "list", "unlist", "buy")),
@@ -1046,6 +1226,7 @@ class HelpView(View):
         super().__init__(timeout=180)
         self.ctx = ctx
         self.current_page = 0
+        self.message = None
         self.update_buttons()
 
     def update_buttons(self):
@@ -1113,3 +1294,12 @@ class HelpView(View):
         self.current_page += 1
         self.update_buttons()
         await interaction.response.edit_message(embed=self.get_embed(), view=self)
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass

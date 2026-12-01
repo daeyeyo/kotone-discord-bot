@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { PlayerCollectionView } from "@/components/PlayerCollectionView";
 import { ProfileHeader } from "@/components/ProfileHeader";
 import { getEraCompletion, getPlayerCards } from "@/lib/db/cards";
+import { isWebWritesEnabled } from "@/lib/db/client";
 import { getPlayerProfile } from "@/lib/db/players";
 import {
   formatFallbackDisplayName,
@@ -62,6 +63,7 @@ export default async function PublicProfilePage({
   }
 
   const isOwnProfile = session?.user?.id === profile.userId;
+  const writesEnabled = isWebWritesEnabled();
   const discordUser = await resolveDiscordUser(profile.userId);
   const storedName = getStoredDisplayName(
     profile.displayName,
@@ -93,9 +95,15 @@ export default async function PublicProfilePage({
         displayName={displayName}
         avatarUrl={avatarUrl}
         isOwnProfile={isOwnProfile}
+        writesEnabled={writesEnabled}
       />
 
-      <PlayerCollectionView cards={cards} eraCompletion={eraCompletion} />
+      <PlayerCollectionView
+        cards={cards}
+        eraCompletion={eraCompletion}
+        isOwnProfile={isOwnProfile}
+        writesEnabled={writesEnabled}
+      />
     </div>
   );
 }

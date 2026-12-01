@@ -29,6 +29,15 @@ export interface CatalogShape {
   sMembers: Record<string, { name: string; full_name: string }>;
   memberSpecialty: Record<string, string>;
   spinDailyLimit: number;
+  targetBoostMultiplier: number;
+  mergeCardCount: number;
+  mergeDiscountCardCount: number;
+  mergeUpgrades: Record<string, string>;
+  mergeComoFees: Record<string, number>;
+  marketTaxRate: number;
+  maxMarketPrice: number;
+  burnRewards: Record<string, { como: number; dust: number }>;
+  dustPackCost: number;
   cooldownDurations: Record<string, number>;
   shopItems: Record<string, ShopItemEntry>;
   dropBoosterDuration: number;
@@ -44,6 +53,18 @@ export const S_ORDER = CATALOG.sOrder;
 export const S_MEMBERS = CATALOG.sMembers;
 export const MEMBER_SPECIALTY = CATALOG.memberSpecialty;
 export const SHOP_ITEMS = CATALOG.shopItems;
+export const TARGET_BOOST_MULTIPLIER = CATALOG.targetBoostMultiplier ?? 3.0;
+export const MERGE_CARD_COUNT = CATALOG.mergeCardCount ?? 5;
+export const MERGE_DISCOUNT_CARD_COUNT = CATALOG.mergeDiscountCardCount ?? 4;
+export const MERGE_COMO_FEES = CATALOG.mergeComoFees ?? {
+  Common: 50,
+  Rare: 150,
+  Epic: 400,
+  Legendary: 1000,
+};
+export const MARKET_TAX_RATE = CATALOG.marketTaxRate ?? 0.05;
+export const BURN_REWARDS = CATALOG.burnRewards ?? {};
+export const DUST_PACK_COST = CATALOG.dustPackCost ?? 500;
 
 export interface RarityMeta {
   name: string;
@@ -116,6 +137,15 @@ export function getRarityMeta(rarity: string): RarityMeta {
   };
 }
 
+export function isBlockedImageUrl(url: string | null | undefined): boolean {
+  if (!url) return true;
+  return (
+    url.includes("example.com") ||
+    url.includes("cdn.discordapp.com") ||
+    url.includes("media.discordapp.net")
+  );
+}
+
 export function getCardImage(
   era: string,
   memberCode: string,
@@ -127,19 +157,19 @@ export function getCardImage(
 
   if (animated) {
     const animatedUrl = member.animated_images?.[rarity];
-    if (animatedUrl && !animatedUrl.includes("example.com")) {
-      return animatedUrl;
+    if (!isBlockedImageUrl(animatedUrl)) {
+      return animatedUrl ?? null;
     }
   }
 
   let url = member.images?.[rarity];
-  if (!url && rarity === "Mythic") {
+  if (isBlockedImageUrl(url) && rarity === "Mythic") {
     url = member.images?.["Legendary"];
   }
-  if (!url || url.includes("example.com")) {
+  if (isBlockedImageUrl(url)) {
     return null;
   }
-  return url;
+  return url ?? null;
 }
 
 export function getAnimatedCardImage(
@@ -148,10 +178,10 @@ export function getAnimatedCardImage(
   rarity: string
 ): string | null {
   const url = ERAS[era]?.members?.[memberCode]?.animated_images?.[rarity];
-  if (!url || url.includes("example.com")) {
+  if (isBlockedImageUrl(url)) {
     return null;
   }
-  return url;
+  return url ?? null;
 }
 
 export function getMemberNumber(memberCode: string): string {

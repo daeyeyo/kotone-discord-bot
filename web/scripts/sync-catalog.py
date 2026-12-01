@@ -51,17 +51,30 @@ def main() -> None:
         "sMembers": config.S_MEMBERS,
         "memberSpecialty": config.MEMBER_SPECIALTY,
         "spinDailyLimit": config.SPIN_DAILY_LIMIT,
+        "targetBoostMultiplier": config.TARGET_BOOST_MULTIPLIER,
+        "mergeCardCount": config.MERGE_CARD_COUNT,
+        "mergeDiscountCardCount": config.MERGE_DISCOUNT_CARD_COUNT,
+        "mergeUpgrades": config.MERGE_UPGRADES,
+        "mergeComoFees": config.MERGE_COMO_FEES,
+        "marketTaxRate": config.MARKET_TAX_RATE,
+        "maxMarketPrice": config.MAX_MARKET_PRICE,
+        "burnRewards": config.BURN_REWARDS,
+        "dustPackCost": config.DUST_PACK_COST,
         "cooldownDurations": {
             "train": config.TRAIN_COOLDOWN_SECONDS,
             "perform": config.PERFORM_COOLDOWN_SECONDS,
+            "stage": config.STAGE_COOLDOWN_SECONDS,
             "hunt": config.HUNT_COOLDOWN_SECONDS,
+            "drop": 600,
+            "claim": 300,
+            "trivia": 14400,
             "daily": 86400,
             "weekly": 604800,
         },
         "shopItems": shop_constants.get("SHOP_ITEMS", {}),
         "dropBoosterDuration": shop_constants.get("DROP_BOOSTER_DURATION", 3600),
         "dropBoosterRarityMultiplier": shop_constants.get(
-            "DROP_BOOSTER_RARITY_MULTIPLIER", 1.5
+            "DROP_BOOSTER_RARITY_MULTIPLIER", 2.5
         ),
     }
 

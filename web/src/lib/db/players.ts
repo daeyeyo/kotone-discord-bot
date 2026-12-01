@@ -9,6 +9,7 @@ import {
 import {
   getReadOnlyDb,
   hasUsersDisplayNameColumn,
+  hasUsersDustColumn,
   parseSnowflake,
   toInt,
 } from "./client";
@@ -32,6 +33,7 @@ export interface PlayerProfile {
   username: string | null;
   displayName: string | null;
   como: number;
+  dust: number;
   dailyStreak: number;
   lastDaily: string | null;
   bio: string | null;
@@ -117,11 +119,17 @@ export function getPlayerProfile(userId: string): PlayerProfile | null {
   const db = getReadOnlyDb();
   const nowSec = Date.now() / 1000;
 
-  const userSelect = hasUsersDisplayNameColumn(db)
-    ? "SELECT user_id, username, display_name, daily_streak, last_daily, como FROM users WHERE user_id = ?"
-    : "SELECT user_id, username, NULL AS display_name, daily_streak, last_daily, como FROM users WHERE user_id = ?";
+  const displayNameExpr = hasUsersDisplayNameColumn(db)
+    ? "display_name"
+    : "NULL AS display_name";
+  const dustExpr = hasUsersDustColumn(db)
+    ? "COALESCE(dust, 0) AS dust"
+    : "0 AS dust";
   const userRow = db
-    .prepare(userSelect)
+    .prepare(
+      `SELECT user_id, username, ${displayNameExpr}, daily_streak, last_daily, como, ${dustExpr}
+       FROM users WHERE user_id = ?`
+    )
     .get(snowflake) as
     | {
         user_id: bigint;
@@ -130,6 +138,7 @@ export function getPlayerProfile(userId: string): PlayerProfile | null {
         daily_streak: bigint | null;
         last_daily: string | null;
         como: bigint | null;
+        dust: bigint | null;
       }
     | undefined;
 
@@ -259,6 +268,7 @@ export function getPlayerProfile(userId: string): PlayerProfile | null {
     username: userRow?.username ?? null,
     displayName: userRow?.display_name ?? null,
     como: toInt(userRow?.como),
+    dust: toInt(userRow?.dust),
     dailyStreak: toInt(userRow?.daily_streak),
     lastDaily: userRow?.last_daily ?? null,
     bio: bioRow?.bio ?? null,

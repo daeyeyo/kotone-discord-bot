@@ -12,6 +12,7 @@ from kotone.cooldowns import (
     cooldown_reminder_loop,
 )
 from kotone.db import (
+    cleanup_stale_unclaimed_cards,
     clear_guild_afk,
     get_guild_afk_statuses,
     load_afk_cache,
@@ -46,6 +47,12 @@ async def on_ready():
         print(f"Database error while loading AFK cache: {error}")
     if not online_status_sent:
         online_status_sent = True
+        try:
+            removed = cleanup_stale_unclaimed_cards()
+            if removed > 0:
+                print(f"Cleaned up {removed} stale unclaimed drop card(s).")
+        except sqlite3.Error as error:
+            print(f"Database error while cleaning up unclaimed cards: {error}")
         await bot.send_status("Online")
         # Uptime in the "Offline" message counts from here.
         bot.status_start_time = time.monotonic()

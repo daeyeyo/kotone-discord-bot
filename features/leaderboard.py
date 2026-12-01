@@ -448,6 +448,7 @@ class LeaderboardView(discord.ui.View):
         self.boards = boards
         self.current_board = initial_board
         self.page_size = page_size
+        self.message = None
 
         for board_key in board_order:
             button = discord.ui.Button(
@@ -525,6 +526,15 @@ class LeaderboardView(discord.ui.View):
         elif board["chase"]:
             embed.set_footer(text=board["chase"])
         return embed
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
 
 
 @slash_command(name="leaderboard")

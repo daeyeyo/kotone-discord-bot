@@ -4,10 +4,15 @@ import random
 import sqlite3
 import time
 import discord
+from features._helpers import (
+    autocomplete_shop_buy,
+    autocomplete_shop_use,
+)
 from kotone.client import (
     slash_command,
 )
 from kotone.cooldowns import (
+    next_local_midnight_timestamp,
     schedule_cooldown_reminder,
 )
 from kotone.db import (
@@ -27,13 +32,13 @@ from kotone.shop import (
 
 @slash_command(name='daily')
 async def daily(ctx):
-    """Claim your daily COMO reward (24h cooldown)."""
+    """Claim your daily COMO reward (resets at local midnight)."""
     user_id = ctx.author.id
     username = str(ctx.author)
     today = datetime.datetime.now().date()
+    user_target = get_user_target(user_id)
 
     # Retry up to 3 times if database is locked
-    daily_card = generate_card(target=get_user_target(user_id))
     for attempt in range(3):
         try:
             reply_message = None
@@ -66,6 +71,7 @@ async def daily(ctx):
                                   (user_id, 'daily'))
 
                 if reply_message is None:
+                    daily_card = generate_card(target=user_target, connection=conn)
                     # --- Process daily claim ---
                     # Check if user exists
                     c.execute("SELECT * FROM users WHERE user_id=?", (user_id,))
@@ -73,8 +79,8 @@ async def daily(ctx):
 
                     if user:
                         last_daily = datetime.datetime.strptime(user[3], '%Y-%m-%d').date() if user[3] else None
-                        current_streak = user[2]
-                        current_como = user[4]
+                        current_streak = user[2] or 0
+                        current_como = user[4] or 0
                         new_streak, streak_shield_used = advance_daily_streak(
                             c,
                             user_id,
@@ -112,12 +118,12 @@ async def daily(ctx):
                                      VALUES (?, ?, ?, ?, ?)''',
                                   (user_id, username, new_streak, str(today), new_como))
 
-                    # Set 24h cooldown
+                    # Reset at local midnight to prevent rolling 24h drift breaking streaks
                     c.execute(
                         "INSERT INTO cards (serial, member_code, era, rarity, owner_id, obtained_at) VALUES (?, ?, ?, ?, ?, ?)",
                         (daily_card['serial'], daily_card['member_code'], daily_card['era'], daily_card['rarity'], user_id, str(datetime.datetime.now())),
                     )
-                    expires_at = time.time() + 86400
+                    expires_at = next_local_midnight_timestamp(today.isoformat())
                     c.execute('''INSERT OR REPLACE INTO cooldowns
                                  (user_id, cooldown_type, expires_at)
                                  VALUES (?, ?, ?)''',
@@ -164,12 +170,15 @@ async def balance(ctx, user: discord.Member = None):
     try:
         with get_db() as conn:
             c = conn.cursor()
-            c.execute("SELECT como FROM users WHERE user_id=?", (user_id,))
+            c.execute("SELECT como, COALESCE(dust, 0) FROM users WHERE user_id=?", (user_id,))
             result = c.fetchone()
 
         if result:
-            como = result[0]
-            await ctx.reply(f"{user.display_name} has {como} COMO")
+            como = result[0] or 0
+            dust = result[1] or 0
+            await ctx.reply(
+                f"{user.display_name} has **{como:,} COMO** and **{dust:,} Card Dust**"
+            )
         else:
             if user.id == ctx.author.id:
                 await ctx.reply("You don't have a COMO balance yet. Use `/daily` to get started!")
@@ -180,7 +189,11 @@ async def balance(ctx, user: discord.Member = None):
         await ctx.reply("An error occurred. Please try again later.")
 
 
-@slash_command(name='shop')
+@slash_command(
+    name='shop',
+    autocomplete={'query': autocomplete_shop_buy},
+    descriptions={'query': 'Leave empty to browse, or choose `buy <item>` to purchase.'},
+)
 async def shop(ctx, *, query: str = ""):
     """View shop items or purchase an item with COMO."""
     parts = query.strip().split(maxsplit=1)
@@ -193,46 +206,20 @@ async def shop(ctx, *, query: str = ""):
             ),
             color=0xff6b8b,
         )
-        embed.add_field(
-            name="🍀 Drop Luck Booster — 600 COMO",
-            value=(
-                "Boosts Rare, Epic, Legendary, and Mythic drop weights for 1 hour when used. "
-                "Using another while active extends its duration.\n"
-                "`/shop` with `buy booster`"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="🎴 Drop Cooldown Reset — 200 COMO",
-            value="Use while `/drop` is on cooldown to reset it.\n`/shop` with `buy drop`",
-            inline=False,
-        )
-        embed.add_field(
-            name="🔀 Merge Discount Token — 1,200 COMO",
-            value=(
-                "Activate it to merge 9 same-rarity cards instead of 10. "
-                "It is consumed only when the merge is confirmed.\n"
-                "`/shop` with `buy merge`, then `/use` with `merge`"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="🛡️ Streak Shield — 800 COMO",
-            value=(
-                "Activate it to automatically protect your streak after missing "
-                "exactly one day. It is consumed only when needed.\n"
-                "`/shop` with `buy shield`, then `/use` with `shield`"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="🎴 Extra Drop Slot — 400 COMO",
-            value=(
-                "Activate it to add one card to your next successful `/drop`.\n"
-                "`/shop` with `buy extra_drop`, then `/use` with `extra_drop`"
-            ),
-            inline=False,
-        )
+        item_emojis = {
+            "drop_booster": "🍀",
+            "drop_reset": "🎴",
+            "merge_discount": "🔀",
+            "streak_shield": "🛡️",
+            "extra_drop_slot": "✨",
+        }
+        for item_key, item in SHOP_ITEMS.items():
+            emoji = item_emojis.get(item_key, "🎁")
+            embed.add_field(
+                name=f"{emoji} {item['name']} — {item['price']:,} COMO",
+                value=f"{item['description']}\n`/shop query:buy {item_key}`",
+                inline=False,
+            )
         try:
             with get_db() as conn:
                 c = conn.cursor()
@@ -364,7 +351,11 @@ async def items(ctx):
         await ctx.reply("Your items couldn't be loaded due to a database error.")
 
 
-@slash_command(name='use')
+@slash_command(
+    name='use',
+    autocomplete={'item_name': autocomplete_shop_use},
+    descriptions={'item_name': 'Item to consume from `/items`.'},
+)
 async def use_item(ctx, *, item_name: str = ""):
     """Consume an item from your item inventory."""
     item_key = SHOP_ITEM_ALIASES.get(
@@ -395,7 +386,8 @@ async def weekly(ctx):
     """Claim your weekly COMO and random card reward (7-day cooldown)."""
     user_id = ctx.author.id
     username = str(ctx.author)
-    weekly_card = generate_card(target=get_user_target(user_id))
+    user_target = get_user_target(user_id)
+    weekly_card = None
     cooldown_message = None
 
     try:
@@ -422,11 +414,12 @@ async def weekly(ctx):
                               (user_id, 'weekly'))
 
             if cooldown_message is None:
+                weekly_card = generate_card(target=user_target, connection=conn)
                 # Get or create user
                 c.execute("SELECT como FROM users WHERE user_id=?", (user_id,))
                 user = c.fetchone()
                 if user:
-                    current_como = user[0]
+                    current_como = user[0] or 0
                 else:
                     # Create new user with 0 COMO
                     c.execute('''INSERT INTO users (user_id, username, daily_streak, last_daily, como)
@@ -439,7 +432,7 @@ async def weekly(ctx):
                 new_como = current_como + reward
 
                 # Update balance
-                c.execute("UPDATE users SET como=? WHERE user_id=?", (new_como, user_id))
+                c.execute("UPDATE users SET como=COALESCE(como, 0)+? WHERE user_id=?", (reward, user_id))
 
                 c.execute(
                     '''INSERT INTO cards
@@ -531,7 +524,7 @@ async def transfer(ctx, recipient: discord.Member, amount: int):
             if not sender_row:
                 error_message = "You don't have any COMO yet. Use `/daily` to get some!"
             else:
-                sender_balance = sender_row[0]
+                sender_balance = sender_row[0] or 0
                 if sender_balance < amount:
                     error_message = f"You don't have enough COMO! You have {sender_balance}."
                 else:
@@ -539,7 +532,7 @@ async def transfer(ctx, recipient: discord.Member, amount: int):
                     c.execute("SELECT como FROM users WHERE user_id=?", (recipient_id,))
                     recipient_row = c.fetchone()
                     if recipient_row:
-                        recipient_balance = recipient_row[0]
+                        recipient_balance = recipient_row[0] or 0
                     else:
                         # Create user with 0 COMO
                         c.execute('''INSERT INTO users (user_id, username, daily_streak, last_daily, como)

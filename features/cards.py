@@ -10,20 +10,26 @@ from eras import (
     ERA_ALIAS_LOOKUP,
     normalize_era_alias,
 )
+from features._helpers import autocomplete_owned_serials
 from kotone.client import (
     resolve_discord_user_info,
     slash_command,
 )
 from kotone.config import (
+    MERGE_CARD_COUNT,
+    MERGE_COMO_FEES,
+    MERGE_DISCOUNT_CARD_COUNT,
     RARITIES,
     SPIN_DAILY_LIMIT,
     SPIN_REWARD_COUNTS,
     S_MEMBERS,
     S_ORDER,
+    TARGET_BOOST_MULTIPLIER,
 )
 from kotone.cooldowns import (
     check_cooldown,
     schedule_cooldown_reminder,
+    set_cooldown,
 )
 from kotone.db import (
     get_db,
@@ -58,10 +64,25 @@ from kotone.views import (
 )
 from typing import Literal
 
+async def _unlocked_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(
+        interaction, current, exclude_binder=True, exclude_listed=True
+    )
+
+
 @slash_command(name='drop')
 async def drop(ctx):
     """Drop 3 random cards for claiming."""
     user_id = ctx.author.id
+
+    # Guard against dropping while the dropper cannot claim their own card.
+    claim_on_cooldown, claim_remaining = check_cooldown(user_id, 'claim', 300)
+    if claim_on_cooldown:
+        await ctx.reply(
+            f"Your claim cooldown is still active for **{claim_remaining} seconds**. "
+            "Wait until you can claim again before using `/drop`."
+        )
+        return
 
     # Check drop cooldown
     is_on_cooldown, remaining = check_cooldown(user_id, 'drop', 600)
@@ -71,6 +92,7 @@ async def drop(ctx):
         )
         return
 
+    inserted_serials = []
     try:
         drop_booster_active = has_active_drop_booster(user_id)
         with get_db() as conn:
@@ -152,6 +174,7 @@ async def drop(ctx):
             return
 
         cards = cards_to_drop
+        inserted_serials = [card['serial'] for card in cards]
 
         drop_image = await create_drop_embed_image(cards)
         first_claim_expires_at = int(time.time()) + 30
@@ -160,6 +183,11 @@ async def drop(ctx):
             (
                 f"{ctx.author.mention}'s first-claim window ends "
                 f"<t:{first_claim_expires_at}:R>."
+                + (
+                    "\n✨ Extra Drop Slot active (4 cards, up to 2 claims)!"
+                    if extra_slot_used
+                    else ""
+                )
                 + (
                     "\n🍀 Your Drop Luck Booster is active!"
                     if drop_booster_active
@@ -173,6 +201,8 @@ async def drop(ctx):
         view = View(timeout=30)
         view.dropper_id = user_id
         view.dropper_claimed = False
+        view.dropper_claims_allowed = 2 if extra_slot_used else 1
+        view.dropper_claims_used = 0
         view.drop_cards = cards
         view.refresh_lock = asyncio.Lock()
 
@@ -183,22 +213,30 @@ async def drop(ctx):
         # Send message with buttons
         drop_msg = await ctx.send(embed=embed, file=drop_image, view=view)
         await view.wait()
+        if view.dropper_claims_used > 0 and not view.dropper_claimed:
+            set_cooldown(user_id, 'claim', 300)
 
         for child in view.children:
             child.disabled = True
         if view.dropper_claimed:
-            await drop_msg.delete()
+            try:
+                await drop_msg.delete()
+            except discord.HTTPException:
+                pass
         else:
             description = "The first-claim window expired. The remaining cards are open to everyone."
             async with view.refresh_lock:
                 embed = drop_msg.embeds[0].copy()
                 embed.set_image(url=f"attachment://{DROP_CARD_IMAGE_FILENAME}")
                 embed.description = description
-                drop_msg = await drop_msg.edit(
-                    embed=embed,
-                    attachments=drop_msg.attachments,
-                    view=view,
-                )
+                try:
+                    drop_msg = await drop_msg.edit(
+                        embed=embed,
+                        attachments=drop_msg.attachments,
+                        view=view,
+                    )
+                except discord.HTTPException:
+                    pass
 
         # Check which cards are still available
         with get_db() as conn:
@@ -252,16 +290,34 @@ async def drop(ctx):
                 child.disabled = True
 
             if not public_view.message_replaced:
-                await public_msg.edit(view=public_view)
+                try:
+                    await public_msg.edit(view=public_view)
+                except discord.HTTPException:
+                    pass
 
         await ctx.send("Card drop event has ended!")
 
     except Exception as e:
         print(f"Error in drop command: {e}")
         await ctx.reply("An error occurred while dropping cards. Please try again.")
+    finally:
+        if inserted_serials:
+            try:
+                placeholders = ",".join("?" for _ in inserted_serials)
+                with get_db() as conn:
+                    conn.execute(
+                        f"DELETE FROM cards WHERE owner_id IS NULL AND serial IN ({placeholders})",
+                        inserted_serials,
+                    )
+            except sqlite3.Error as cleanup_error:
+                print(f"Error cleaning up unclaimed drop cards: {cleanup_error}")
 
 
-@slash_command(name='spin')
+@slash_command(
+    name='spin',
+    autocomplete={'serial': _unlocked_serial_autocomplete},
+    descriptions={'serial': 'Card serial to wager on this spin.'},
+)
 async def spin(ctx, serial: str = ""):
     """Preview the odds and confirm wagering an owned card on a spin.
 
@@ -368,16 +424,17 @@ async def spin(ctx, serial: str = ""):
 async def merge_cards(ctx, *, card_serials: str = ""):
     """Confirm a merge of selected owned cards into the next rarity."""
     serials = card_serials.replace(",", " ").split()
-    if len(serials) not in {9, 10} or len(set(serials)) != len(serials):
+    if len(serials) not in {MERGE_DISCOUNT_CARD_COUNT, MERGE_CARD_COUNT} or len(set(serials)) != len(serials):
         await ctx.reply(
-            "Provide 10 different serials, or 9 after activating a Merge Discount Token. Example: "
+            f"Provide {MERGE_CARD_COUNT} different serials, or "
+            f"{MERGE_DISCOUNT_CARD_COUNT} after activating a Merge Discount Token. Example: "
             "`/merge` with the card serials separated by spaces."
         )
         return
 
     try:
         with get_db() as conn:
-            selected_rarity, selected_cards = get_merge_selection(
+            selected_rarity, selected_cards, como_fee = get_merge_selection(
                 conn.cursor(),
                 ctx.author.id,
                 serials,
@@ -392,11 +449,12 @@ async def merge_cards(ctx, *, card_serials: str = ""):
 
     next_rarity = MERGE_UPGRADES[selected_rarity]
     serial_count = len(serials)
-    token_note = (
-        " Your activated Merge Discount Token will be consumed."
-        if serial_count == 9
-        else ""
-    )
+    if serial_count == MERGE_DISCOUNT_CARD_COUNT:
+        token_note = " Your activated Merge Discount Token will be consumed (no COMO fee)."
+    elif como_fee > 0:
+        token_note = f" Merge fee: **{como_fee:,} COMO**."
+    else:
+        token_note = ""
     confirmation_embed = discord.Embed(
         title="Confirm Card Merge",
         description=(
@@ -1163,7 +1221,7 @@ async def inventory(
         )
         embed = view.get_embed()
 
-        await ctx.reply(embed=embed, view=view)
+        view.message = await ctx.reply(embed=embed, view=view)
 
     except Exception as e:
         print(f"Error in inventory command: {e}")
@@ -1173,8 +1231,9 @@ async def inventory(
 @slash_command(name='view')
 async def view_card(ctx, serial: str):
     """View detailed information about a specific card."""
+    serial = serial.strip()
     # Basic input validation
-    if len(serial) > 50:
+    if not serial or len(serial) > 50:
         await ctx.reply("Invalid serial number!")
         return
 
@@ -1188,25 +1247,20 @@ async def view_card(ctx, serial: str):
                          WHERE serial=?''', (serial,))
 
             card = c.fetchone()
+            if not card:
+                await ctx.reply("Card not found!")
+                return
 
-        if not card:
-            await ctx.reply("Card not found!")
-            return
-
-        member_code, era, rarity, owner_id, obtained_at = card
-
-        with get_db() as conn:
-            c = conn.cursor()
+            member_code, era, rarity, owner_id, obtained_at = card
             skills = ensure_card_skill(c, serial, member_code, rarity)
-
-        # Get owner username and display_name
-        with get_db() as conn:
-            c = conn.cursor()
-            c.execute(
-                "SELECT username, display_name FROM users WHERE user_id=?",
-                (owner_id,),
-            )
-            owner = c.fetchone()
+            if owner_id:
+                c.execute(
+                    "SELECT username, display_name FROM users WHERE user_id=?",
+                    (owner_id,),
+                )
+                owner = c.fetchone()
+            else:
+                owner = None
 
         stored_owner_name = owner[0] if owner else None
         stored_owner_display_name = owner[1] if owner else None
@@ -1253,8 +1307,9 @@ async def view_card(ctx, serial: str):
             icon_url=owner_user.display_avatar.url if owner_user else None,
         )
 
-        # Set the card image
-        embed.set_image(url=image_url)
+        # Set the card image if available
+        if image_url:
+            embed.set_image(url=image_url)
 
         embed.add_field(name="Rarity", value=rarity, inline=True)
         embed.add_field(name="Era", value=era_name, inline=True)
@@ -1306,15 +1361,24 @@ async def view_card(ctx, serial: str):
         await ctx.reply("An error occurred while viewing the card. Please try again.")
 
 
-@slash_command(name='give', aliases=('gift', 'send'))
+@slash_command(
+    name='give',
+    aliases=('gift', 'send'),
+    autocomplete={'serial': _unlocked_serial_autocomplete},
+    descriptions={
+        'recipient': 'Player to receive the card.',
+        'serial': 'Card serial to give.',
+    },
+)
 async def give_card(ctx, recipient: discord.Member, serial: str):
     """Give a card to another user."""
+    serial = serial.strip()
     # Validation
     if ctx.author.id == recipient.id:
         await ctx.reply("You can't give a card to yourself!")
         return
 
-    if len(serial) > 50:
+    if not serial or len(serial) > 50:
         await ctx.reply("Invalid serial number!")
         return
 
@@ -1481,7 +1545,8 @@ async def target_command(
 
     await ctx.reply(
         f"Your card target is now **{format_target(target)}**. "
-        "It gets a small +5 percentage-point chance on generated cards."
+        f"It gets a **{TARGET_BOOST_MULTIPLIER:g}× pull weight** within its rarity tier "
+        "(overall rarity odds stay the same)."
     )
 
 

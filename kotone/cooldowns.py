@@ -20,6 +20,7 @@ COOLDOWN_REMINDER_TYPES = {
     "spin": ("Spin", "/spin serial"),
     "train": ("Training", "/train"),
     "perform": ("Perform", "/perform"),
+    "stage": ("Stage", "/stage"),
     "hunt": ("Hunt", "/hunt"),
     "claim": ("Claim", None),
     "trivia": ("Trivia", "/trivia"),
