@@ -2,6 +2,7 @@ import sqlite3
 
 import discord
 
+from features._helpers import autocomplete_owned_serials
 from kotone.client import slash_command
 from kotone.game import (
     get_preferred_card,
@@ -11,8 +12,16 @@ from kotone.game import (
 from kotone.images import get_card_image
 
 
+async def _hunt_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(interaction, current, exclude_listed=True)
+
+
 @slash_command(
     name="hunt",
+    autocomplete={
+        "serial": _hunt_serial_autocomplete,
+        "set": _hunt_serial_autocomplete,
+    },
     descriptions={
         "serial": "Hunt with this card instead of your saved default.",
         "set": "Save this card as your default hunting card.",
@@ -66,14 +75,14 @@ async def hunt(ctx, serial: str = None, set: str = None):
         ),
         color=0x5ca878,
     )
-    embed.set_thumbnail(
-        url=get_card_image(
-            reward_card["era"],
-            reward_card["member_code"],
-            reward_card["rarity"],
-            animated=True,
-        )
+    reward_image_url = get_card_image(
+        reward_card["era"],
+        reward_card["member_code"],
+        reward_card["rarity"],
+        animated=True,
     )
+    if reward_image_url:
+        embed.set_thumbnail(url=reward_image_url)
     embed.add_field(
         name="Hunting card",
         value=(
@@ -82,10 +91,10 @@ async def hunt(ctx, serial: str = None, set: str = None):
         ),
         inline=True,
     )
-    if result["training_sessions"]:
+    if result.get("hunt_bonus", 0) > 0:
         embed.add_field(
-            name="Training bonus",
-            value=f"{result['training_bonus']:.0%}",
+            name="Hunt bonus",
+            value=f"+{result['hunt_bonus']:.0%}",
             inline=True,
         )
     embed.add_field(

@@ -1,8 +1,19 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Crown, Globe, Heart, Layers, Medal } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Globe,
+  Heart,
+  Layers,
+  Medal,
+  Search,
+} from "lucide-react";
 import { ERAS, ERA_ORDER, S_MEMBERS, S_ORDER } from "@/lib/catalog";
 import type { LeaderboardBoard, LeaderboardKind } from "@/lib/db/leaderboards";
 
@@ -11,11 +22,36 @@ interface LeaderboardClientProps {
   viewerId: string | null;
 }
 
+const PAGE_SIZE = 25;
+
 export function LeaderboardClient({
   board,
   viewerId,
 }: LeaderboardClientProps) {
   const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [board.kind, board.selectedMember, board.selectedEra]);
+
+  const filteredEntries = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return board.entries;
+    return board.entries.filter(
+      (entry) =>
+        entry.name.toLowerCase().includes(query) ||
+        entry.userId.includes(query)
+    );
+  }, [board.entries, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedEntries = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredEntries.slice(start, start + PAGE_SIZE);
+  }, [filteredEntries, safePage]);
 
   const navigate = (
     kind: LeaderboardKind,
@@ -130,14 +166,50 @@ export function LeaderboardClient({
           </div>
         )}
 
-        {/* Rankings Table */}
+        {/* Search + Rankings Table */}
+        {board.entries.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Find collector by name or ID..."
+                className="h-9 w-full rounded-xl border border-white/10 bg-black/40 pl-9 pr-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff6b8b]/60 focus:outline-none"
+              />
+            </div>
+            <p className="text-xs text-zinc-400">
+              Showing{" "}
+              <strong className="text-white">
+                {filteredEntries.length === 0
+                  ? 0
+                  : (safePage - 1) * PAGE_SIZE + 1}
+              </strong>
+              –
+              <strong className="text-white">
+                {Math.min(safePage * PAGE_SIZE, filteredEntries.length)}
+              </strong>{" "}
+              of {filteredEntries.length}
+            </p>
+          </div>
+        )}
+
         {board.entries.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-dashed border-white/10 py-12 text-center text-sm text-zinc-400">
             {board.emptyMessage}
           </div>
+        ) : pagedEntries.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-dashed border-white/10 py-12 text-center text-sm text-zinc-400">
+            No collectors match &ldquo;{search}&rdquo;.
+          </div>
         ) : (
-          <div className="mt-6 divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-black/30">
-            {board.entries.map((entry) => {
+          <>
+            <div className="mt-4 divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-black/30">
+              {pagedEntries.map((entry) => {
               const isViewer = viewerId === entry.userId;
               const isTop3 = entry.rank <= 3;
 
@@ -214,7 +286,37 @@ export function LeaderboardClient({
                 </Link>
               );
             })}
-          </div>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="mt-4 flex items-center justify-between text-xs text-zinc-300">
+                <span>
+                  Page <strong className="text-white">{safePage}</strong> of{" "}
+                  <strong className="text-white">{totalPages}</strong>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 font-semibold text-white transition hover:bg-white/10 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 font-semibold text-white transition hover:bg-white/10 disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

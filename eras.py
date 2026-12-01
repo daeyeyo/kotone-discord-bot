@@ -67,7 +67,7 @@ ERAS = {
                     "Legendary": "https://media.objekt.top/collection-images/front/ever01-seoyeon-402z-1782342601718.webp",
                     "Mythic": "https://media.discordapp.net/attachments/1335162578246041680/1559917581484302366/5bb48508-dd83-4c61-a0ed-8029bcff3cd6.png?ex=6ad0d1f5&is=6acf8075&hm=f8c6e26aae76d7531d714cdad1f2472a2544294532b97352d25ac0959fe1946a&=&format=webp&quality=lossless"
                 },
-                "animated_images": {"Legendary": "https://pub-6b36c51f5c9a4d9c884ee896543879d9.r2.dev/yubin%20aaa%20l.gif"},
+                "animated_images": {},
             },
             "JHR": {
                 "name": "Hyerin",

@@ -10,6 +10,17 @@ from PIL import Image, ImageDraw, ImageOps
 from eras import ERAS
 
 
+def is_blocked_image_url(url):
+    """Return True if a card image URL is missing, a placeholder, or an expiring Discord CDN link."""
+    if not url:
+        return True
+    return (
+        "example.com" in url
+        or "cdn.discordapp.com" in url
+        or "media.discordapp.net" in url
+    )
+
+
 # Get image URL for a card
 def get_card_image(era, member_code, rarity, animated=False):
     try:
@@ -17,13 +28,16 @@ def get_card_image(era, member_code, rarity, animated=False):
         images = member["images"]
         if animated:
             animated_image = member.get("animated_images", {}).get(rarity)
-            if animated_image and "example.com" not in animated_image:
+            if not is_blocked_image_url(animated_image):
                 return animated_image
-        if rarity == "Mythic" and rarity not in images:
-            return images["Legendary"]
-        return images[rarity]
+        url = images.get(rarity)
+        if rarity == "Mythic" and is_blocked_image_url(url):
+            url = images.get("Legendary")
+        if is_blocked_image_url(url):
+            return None
+        return url
     except KeyError:
-        return "https://example.com/default_card.jpg"
+        return None
 
 DROP_CARD_IMAGE_FILENAME = "drop_cards.jpg"
 MAX_IMAGE_DOWNLOAD_BYTES = 10 * 1024 * 1024
@@ -87,8 +101,8 @@ _CARD_IMAGE_CACHE = _BoundedImageCache(
 
 def _load_resized_card_image(url, max_size):
     """Fetch, decode, resize, and cache a card thumbnail outside the lock."""
-    if "example.com" in url:
-        raise ValueError("placeholder image URL skipped")
+    if is_blocked_image_url(url):
+        raise ValueError("blocked or placeholder image URL skipped")
 
     cache_key = (url, max_size[0], max_size[1])
     cached_bytes = _CARD_IMAGE_CACHE.get(cache_key)

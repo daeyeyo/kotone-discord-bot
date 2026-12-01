@@ -73,9 +73,7 @@
             "Legendary": "https://media.objekt.top/collection-images/front/ever01-seoyeon-402z-1782342601718.webp",
             "Mythic": "https://media.discordapp.net/attachments/1335162578246041680/1559917581484302366/5bb48508-dd83-4c61-a0ed-8029bcff3cd6.png?ex=6ad0d1f5&is=6acf8075&hm=f8c6e26aae76d7531d714cdad1f2472a2544294532b97352d25ac0959fe1946a&=&format=webp&quality=lossless"
           },
-          "animated_images": {
-            "Legendary": "https://pub-6b36c51f5c9a4d9c884ee896543879d9.r2.dev/yubin%20aaa%20l.gif"
-          }
+          "animated_images": {}
         },
         "JHR": {
           "name": "Hyerin",
@@ -800,11 +798,11 @@
     ]
   },
   "rarities": {
-    "Common": 100000,
-    "Rare": 44203,
-    "Epic": 580,
-    "Legendary": 10,
-    "Mythic": 1
+    "Common": 6500,
+    "Rare": 2800,
+    "Epic": 550,
+    "Legendary": 130,
+    "Mythic": 20
   },
   "rarityOrder": [
     "Common",
@@ -887,9 +885,7 @@
         "Legendary": "https://media.objekt.top/collection-images/front/ever01-seoyeon-402z-1782342601718.webp",
         "Mythic": "https://media.discordapp.net/attachments/1335162578246041680/1559917581484302366/5bb48508-dd83-4c61-a0ed-8029bcff3cd6.png?ex=6ad0d1f5&is=6acf8075&hm=f8c6e26aae76d7531d714cdad1f2472a2544294532b97352d25ac0959fe1946a&=&format=webp&quality=lossless"
       },
-      "animated_images": {
-        "Legendary": "https://pub-6b36c51f5c9a4d9c884ee896543879d9.r2.dev/yubin%20aaa%20l.gif"
-      }
+      "animated_images": {}
     },
     "JHR": {
       "name": "Hyerin",
@@ -1101,40 +1097,84 @@
     "JSH": "Dance"
   },
   "spinDailyLimit": 5,
+  "targetBoostMultiplier": 3.0,
+  "mergeCardCount": 5,
+  "mergeDiscountCardCount": 4,
+  "mergeUpgrades": {
+    "Common": "Rare",
+    "Rare": "Epic",
+    "Epic": "Legendary",
+    "Legendary": "Mythic"
+  },
+  "mergeComoFees": {
+    "Common": 50,
+    "Rare": 150,
+    "Epic": 400,
+    "Legendary": 1000
+  },
+  "marketTaxRate": 0.05,
+  "maxMarketPrice": 1000000000,
+  "burnRewards": {
+    "Common": {
+      "como": 10,
+      "dust": 5
+    },
+    "Rare": {
+      "como": 25,
+      "dust": 15
+    },
+    "Epic": {
+      "como": 80,
+      "dust": 50
+    },
+    "Legendary": {
+      "como": 250,
+      "dust": 150
+    },
+    "Mythic": {
+      "como": 600,
+      "dust": 400
+    }
+  },
+  "dustPackCost": 500,
   "cooldownDurations": {
     "train": 14400,
     "perform": 14400,
+    "stage": 21600,
     "hunt": 14400,
+    "drop": 600,
+    "claim": 300,
+    "trivia": 14400,
     "daily": 86400,
     "weekly": 604800
   },
   "shopItems": {
     "drop_booster": {
       "name": "Drop Luck Booster",
-      "price": 600,
-      "description": "Boosts Rare, Epic, Legendary, and Mythic drop weights for 1 hour."
+      "price": 500,
+      "description": "Boosts Epic, Legendary, and Mythic drop weights by 2.5x for 1 hour."
     },
     "drop_reset": {
       "name": "Drop Cooldown Reset",
-      "price": 200,
-      "description": "Reset your active /drop cooldown."
+      "price": 300,
+      "description": "Reset your active /drop cooldown (and clears any active claim cooldown)."
     },
     "merge_discount": {
       "name": "Merge Discount Token",
-      "price": 1200,
-      "description": "Use for one merge that consumes 9 cards instead of 10."
+      "price": 500,
+      "description": "Use for one merge that consumes 4 cards instead of 5 and waives the COMO merge fee."
     },
     "streak_shield": {
       "name": "Streak Shield",
-      "price": 800,
+      "price": 450,
       "description": "Use to protect your streak from one missed day."
     },
     "extra_drop_slot": {
       "name": "Extra Drop Slot",
-      "price": 400,
-      "description": "Use to add one card to your next /drop."
+      "price": 250,
+      "description": "Use to add 1 card to your next /drop and allow claiming 2 cards from that drop."
     }
   },
   "dropBoosterDuration": 3600,
-  "dropBoosterRarityMultiplier": 1.5
+  "dropBoosterRarityMultiplier": 2.5
 }

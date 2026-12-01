@@ -8,6 +8,7 @@ from . import (
     hunt,
     leaderboard,
     market,
+    recycle,
     training,
     trivia,
 )

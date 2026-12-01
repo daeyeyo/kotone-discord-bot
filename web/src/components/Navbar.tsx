@@ -1,18 +1,13 @@
 import Link from "next/link";
-import {
-  BookOpen,
-  LayoutGrid,
-  LogIn,
-  LogOut,
-  ShieldCheck,
-  Sparkles,
-  Trophy,
-} from "lucide-react";
+import { LogIn, LogOut, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import { auth, isDiscordAuthConfigured, signInWithDiscord, signOutUser } from "@/auth";
+import { isWebWritesEnabled } from "@/lib/db/client";
+import { NavLinks } from "./NavLinks";
 
 export async function Navbar() {
   const session = await auth();
   const user = session?.user;
+  const writesEnabled = isWebWritesEnabled();
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#07070d]/80 backdrop-blur-xl">
@@ -28,42 +23,27 @@ export async function Navbar() {
             <div className="leading-tight">
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold tracking-tight">
-                  Kotone<span className="text-[#ff6b8b]">.binder</span>
+                  Kotone <span className="text-[#ff6b8b]">Bot</span>
                 </span>
-                <span className="hidden items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-flex">
-                  <ShieldCheck className="h-3 w-3" />
-                  Read-Only
-                </span>
+                {writesEnabled ? (
+                  <span className="hidden items-center gap-1 rounded-full border border-[#ff6b8b]/40 bg-[#ff6b8b]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#ff9bb0] sm:inline-flex">
+                    <Zap className="h-3 w-3" />
+                    Interactive WAL
+                  </span>
+                ) : (
+                  <span className="hidden items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-flex">
+                    <ShieldCheck className="h-3 w-3" />
+                    Read-Only
+                  </span>
+                )}
               </div>
               <p className="hidden text-[11px] text-zinc-400 sm:block">
-                tripleS Photocard Companion
+                tripleS Card Collecting Game
               </p>
             </div>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
-            <Link
-              href="/collection"
-              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <LayoutGrid className="h-4 w-4 text-[#ff6b8b]" />
-              My Binder
-            </Link>
-            <Link
-              href="/leaderboard"
-              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <Trophy className="h-4 w-4 text-amber-300" />
-              Leaderboards
-            </Link>
-            <Link
-              href="/codex"
-              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <BookOpen className="h-4 w-4 text-sky-300" />
-              Card Codex
-            </Link>
-          </nav>
+          <NavLinks />
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -131,30 +111,7 @@ export async function Navbar() {
         </div>
       </div>
 
-      {/* Mobile bottom-strip navigation */}
-      <nav className="flex items-center justify-around border-t border-white/5 px-2 py-1.5 md:hidden">
-        <Link
-          href="/collection"
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium text-zinc-300 hover:text-white"
-        >
-          <LayoutGrid className="h-3.5 w-3.5 text-[#ff6b8b]" />
-          My Binder
-        </Link>
-        <Link
-          href="/leaderboard"
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium text-zinc-300 hover:text-white"
-        >
-          <Trophy className="h-3.5 w-3.5 text-amber-300" />
-          Leaderboards
-        </Link>
-        <Link
-          href="/codex"
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium text-zinc-300 hover:text-white"
-        >
-          <BookOpen className="h-3.5 w-3.5 text-sky-300" />
-          Codex
-        </Link>
-      </nav>
+      <NavLinks mobile />
     </header>
   );
 }

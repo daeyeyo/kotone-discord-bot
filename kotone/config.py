@@ -2,52 +2,69 @@ from eras import ERAS
 
 
 RARITIES = {
-    "Common": 100000,
-    "Rare": 44203,
-    "Epic": 580,
-    "Legendary": 10,
-    "Mythic": 1,
+    "Common": 6500,
+    "Rare": 2800,
+    "Epic": 550,
+    "Legendary": 130,
+    "Mythic": 20,
 }
+TARGET_BOOST_MULTIPLIER = 3.0
 SPIN_DAILY_LIMIT = 5
 SPIN_REWARD_COUNTS = {
     "Common": {
-        "Common": 8,
+        "Common": 9,
         "Rare": 4,
-        "Epic": 2,
-        "Legendary": 1,
+        "Epic": 1,
+        "Legendary": 0,
         "Mythic": 0,
     },
     "Rare": {
-        "Common": 6,
-        "Rare": 4,
+        "Common": 5,
+        "Rare": 6,
         "Epic": 3,
-        "Legendary": 2,
+        "Legendary": 0,
         "Mythic": 0,
     },
     "Epic": {
-        "Common": 5,
+        "Common": 2,
         "Rare": 4,
-        "Epic": 3,
-        "Legendary": 2,
-        "Mythic": 1,
+        "Epic": 5,
+        "Legendary": 3,
+        "Mythic": 0,
     },
     "Legendary": {
-        "Common": 3,
-        "Rare": 3,
-        "Epic": 4,
-        "Legendary": 3,
-        "Mythic": 2,
+        "Common": 0,
+        "Rare": 2,
+        "Epic": 5,
+        "Legendary": 6,
+        "Mythic": 1,
     },
     "Mythic": {
-        "Common": 2,
-        "Rare": 3,
-        "Epic": 4,
-        "Legendary": 4,
-        "Mythic": 2,
+        "Common": 0,
+        "Rare": 0,
+        "Epic": 2,
+        "Legendary": 6,
+        "Mythic": 6,
     },
 }
-SPIN_BOMB_SLOTS = 1
+SPIN_BOMB_SLOTS = 2
 SPIN_BOARD_SIZE = 16
+MERGE_CARD_COUNT = 5
+MERGE_DISCOUNT_CARD_COUNT = 4
+MERGE_UPGRADES = {
+    "Common": "Rare",
+    "Rare": "Epic",
+    "Epic": "Legendary",
+    "Legendary": "Mythic",
+}
+MERGE_COMO_FEES = {
+    "Common": 50,
+    "Rare": 150,
+    "Epic": 400,
+    "Legendary": 1000,
+}
+MARKET_TAX_RATE = 0.05
+MAX_MARKET_PRICE = 1_000_000_000
 
 S_ORDER = (
     "YSY", "JHR", "LJW", "KCY", "KYY", "KSM", "KNK", "GYB", "KAE", "SDH",
@@ -121,8 +138,31 @@ HUNT_COMO_REWARDS = {
     "Legendary": (140, 220),
     "Mythic": (250, 400),
 }
-PERFORM_BASE_SCORE = 25
-PERFORM_SKILL_WEIGHT = 1.7
+PERFORM_BASE_SCORE = 20
+PERFORM_SKILL_WEIGHT = 0.9
+HUNT_RARITY_BONUSES = {
+    "Common": 0.0,
+    "Rare": 0.15,
+    "Epic": 0.35,
+    "Legendary": 0.60,
+    "Mythic": 0.90,
+}
+STAGE_COOLDOWN_SECONDS = 6 * 60 * 60
+STAGE_SYNERGY_MULTIPLIER = 1.25
+STAGE_SAME_ERA_BONUS = 0.15
+BURN_REWARDS = {
+    "Common": {"como": 10, "dust": 5},
+    "Rare": {"como": 25, "dust": 15},
+    "Epic": {"como": 80, "dust": 50},
+    "Legendary": {"como": 250, "dust": 150},
+    "Mythic": {"como": 600, "dust": 400},
+}
+DUST_PACK_COST = 500
+DUST_PACK_RARITY_WEIGHTS = {
+    "Epic": 75,
+    "Legendary": 21,
+    "Mythic": 4,
+}
 PERFORM_RARITY_MULTIPLIERS = {
     "Common": 1.0,
     "Rare": 1.08,

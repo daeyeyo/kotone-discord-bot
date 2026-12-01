@@ -24,6 +24,13 @@ export function CodexClient() {
     () => (eraData ? Object.entries(eraData.members) : []),
     [eraData]
   );
+  const hasAnimatedForView = useMemo(
+    () =>
+      members.some(([code]) =>
+        Boolean(getAnimatedCardImage(selectedEra, code, selectedRarity))
+      ),
+    [members, selectedEra, selectedRarity]
+  );
   const rarityMeta = getRarityMeta(selectedRarity);
 
   return (
@@ -68,7 +75,7 @@ export function CodexClient() {
             );
           })}
 
-          {selectedRarity === "Legendary" && (
+          {hasAnimatedForView && (
             <button
               type="button"
               onClick={() => setShowAnimated((v) => !v)}
@@ -88,10 +95,11 @@ export function CodexClient() {
       {/* Member Showcase Grid */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {members.map(([memberCode, member]) => {
-          const animatedUrl =
-            selectedRarity === "Legendary"
-              ? getAnimatedCardImage(selectedEra, memberCode, selectedRarity)
-              : null;
+          const animatedUrl = getAnimatedCardImage(
+            selectedEra,
+            memberCode,
+            selectedRarity
+          );
           const imgUrl =
             showAnimated && animatedUrl
               ? animatedUrl

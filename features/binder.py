@@ -105,13 +105,11 @@ def _parse_target(serial, member, group, tier):
     ]
     if not provided:
         raise ValueError(
-            "Choose one target: a card serial, member, group/unit/theme, "
-            "or tier."
+            "Choose one target: a card serial, member, era, or tier."
         )
     if len(provided) > 1:
         raise ValueError(
-            "Choose exactly one target: a card serial, member, "
-            "group/unit/theme, or tier."
+            "Choose exactly one target: a card serial, member, era, or tier."
         )
 
     if serial is not None and serial.strip():
@@ -132,8 +130,7 @@ def _parse_target(serial, member, group, tier):
         era = _resolve_group(group)
         if era is None:
             raise ValueError(
-                f"I couldn't identify `{group}` as a group, unit, theme, "
-                "or season."
+                f"I couldn't identify `{group}` as an era."
             )
         return {"type": "group", "value": era}
 
@@ -466,6 +463,10 @@ class BinderView(View):
             (len(self.cards) + BINDER_PAGE_SIZE - 1) // BINDER_PAGE_SIZE,
         )
 
+    def disable_buttons(self):
+        for child in self.children:
+            child.disabled = True
+
     def update_buttons(self):
         self.children[0].disabled = self.page == 0
         self.children[1].disabled = self.page >= self.total_pages - 1
@@ -575,7 +576,7 @@ async def binder_add(
     era: str = None,
     tier: str = None,
 ):
-    """Protect every owned card in an era."""
+    """Protect one card or a matching set of cards in your binder."""
     try:
         target = _parse_target(serial, member, era, tier)
     except ValueError as error:
@@ -731,13 +732,13 @@ async def binder_add(
     autocomplete={
         "serial": _remove_serial_autocomplete,
         "member": _member_autocomplete,
-        "group": _group_autocomplete,
+        "era": _group_autocomplete,
         "tier": _tier_autocomplete,
     },
     descriptions={
         "serial": "Remove one protected card by serial.",
         "member": "Remove every protected card for one member.",
-        "group": "Remove every protected card in a group, unit, theme, or season.",
+        "era": "Remove every protected card in an era.",
         "tier": "Remove every protected card of one rarity tier.",
     },
 )
@@ -745,12 +746,12 @@ async def binder_remove(
     ctx,
     serial: str = None,
     member: str = None,
-    group: str = None,
+    era: str = None,
     tier: str = None,
 ):
     """Remove one card or a matching set of cards from your binder."""
     try:
-        target = _parse_target(serial, member, group, tier)
+        target = _parse_target(serial, member, era, tier)
     except ValueError as error:
         await _reply_binder(ctx, str(error), "Invalid Binder Target")
         return

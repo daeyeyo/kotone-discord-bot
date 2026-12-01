@@ -1,18 +1,44 @@
 import random
 import sqlite3
 import discord
+from features._helpers import autocomplete_owned_serials
 from kotone.client import (
     slash_command,
 )
 from kotone.game import (
     get_preferred_card,
+    get_stage_lineup,
     perform_card,
     save_preferred_card,
+    save_stage_lineup,
+    stage_perform,
     train_card,
 )
 from kotone.images import (
     get_card_image,
 )
+
+
+async def _training_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(interaction, current, exclude_listed=True)
+
+
+async def _vocals_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(
+        interaction, current, exclude_listed=True, specialty="Vocals"
+    )
+
+
+async def _dance_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(
+        interaction, current, exclude_listed=True, specialty="Dance"
+    )
+
+
+async def _rap_serial_autocomplete(interaction, current):
+    return autocomplete_owned_serials(
+        interaction, current, exclude_listed=True, specialty="Rap"
+    )
 
 
 SONGS = (
@@ -162,6 +188,10 @@ GRADE_REACTIONS = {
 
 @slash_command(
     name="train",
+    autocomplete={
+        "serial": _training_serial_autocomplete,
+        "set": _training_serial_autocomplete,
+    },
     descriptions={
         "serial": "Train this card instead of your saved default.",
         "set": "Save this card as your default training card.",
@@ -231,6 +261,10 @@ async def train(ctx, serial: str = None, set: str = None):
 
 @slash_command(
     name="perform",
+    autocomplete={
+        "serial": _training_serial_autocomplete,
+        "set": _training_serial_autocomplete,
+    },
     descriptions={
         "serial": "Perform with this card instead of your saved default.",
         "set": "Save this card as your default performance card.",
@@ -287,14 +321,14 @@ async def perform(ctx, serial: str = None, set: str = None):
         ),
         color=0xff6b8b,
     )
-    embed.set_thumbnail(
-        url=get_card_image(
-            result["era"],
-            result["member_code"],
-            result["rarity"],
-            animated=True,
-        )
+    perform_image_url = get_card_image(
+        result["era"],
+        result["member_code"],
+        result["rarity"],
+        animated=True,
     )
+    if perform_image_url:
+        embed.set_thumbnail(url=perform_image_url)
     embed.add_field(
         name="🏅 Grade",
         value=f"**{result['grade']}**",
@@ -326,4 +360,109 @@ async def perform(ctx, serial: str = None, set: str = None):
     embed.set_footer(
         text=f"{result['serial']} • ⏳ Next performance in 4 hours"
     )
+    await ctx.reply(embed=embed)
+
+
+@slash_command(
+    name="stage",
+    autocomplete={
+        "vocals": _vocals_serial_autocomplete,
+        "dance": _dance_serial_autocomplete,
+        "rap": _rap_serial_autocomplete,
+    },
+    descriptions={
+        "vocals": "Vocals-specialty card serial (leave all 3 blank to use saved lineup).",
+        "dance": "Dance-specialty card serial.",
+        "rap": "Rap-specialty card serial.",
+        "save": "Save these 3 cards as your default stage lineup without performing.",
+    },
+)
+async def stage(
+    ctx,
+    vocals: str = None,
+    dance: str = None,
+    rap: str = None,
+    save: bool = False,
+):
+    """Perform with a 3-card Vocals + Dance + Rap lineup for synergy bonuses (6h CD)."""
+    provided = [vocals, dance, rap]
+    if any(v is not None for v in provided) and not all(v is not None for v in provided):
+        await ctx.reply(
+            "Provide all 3 slots (`vocals`, `dance`, `rap`), or leave all 3 empty to use your saved lineup."
+        )
+        return
+
+    if save:
+        if not all(v is not None for v in provided):
+            await ctx.reply("Provide `vocals`, `dance`, and `rap` serials to save a lineup.")
+            return
+        try:
+            saved = save_stage_lineup(ctx.author.id, vocals, dance, rap)
+        except ValueError as error:
+            await ctx.reply(str(error))
+            return
+        except sqlite3.Error as error:
+            print(f"Error saving stage lineup: {error}")
+            await ctx.reply("Your stage lineup couldn't be saved.")
+            return
+        await ctx.reply(
+            f"✅ Saved your stage lineup: Vocals `{saved[0]}`, Dance `{saved[1]}`, Rap `{saved[2]}`.\n"
+            "Run `/stage` anytime to perform with them!"
+        )
+        return
+
+    try:
+        if all(v is not None for v in provided):
+            v_serial, d_serial, r_serial = vocals.strip(), dance.strip(), rap.strip()
+        else:
+            v_serial, d_serial, r_serial = get_stage_lineup(ctx.author.id)
+        result = stage_perform(
+            ctx.author.id,
+            str(ctx.author),
+            v_serial,
+            d_serial,
+            r_serial,
+        )
+    except ValueError as error:
+        await ctx.reply(str(error))
+        return
+    except Exception as error:
+        print(f"Error in stage command: {error}")
+        await ctx.reply("An error occurred while running the stage performance.")
+        return
+
+    venue = random.choice(PERFORM_VENUES)
+    song = random.choice(SONGS)
+    lineup_lines = [
+        f"• **{card['skill']}:** {card['name']} ({card['rarity']}, {card['era_name']}) — "
+        f"Grade **{card['grade']}** ({card['points']}/{card['cap']})"
+        for card in result["cards"]
+    ]
+    synergy_pct = round((result["synergy_multiplier"] - 1.0) * 100)
+    synergy_label = (
+        f"+{synergy_pct}% Trio Harmony + {result['era_name']} Era Synergy!"
+        if result["same_era"]
+        else f"+{synergy_pct}% Trio Harmony (mix of eras)"
+    )
+
+    embed = discord.Embed(
+        title=f"🎭 Unit Stage — {song}",
+        description=(
+            f"Your 3-member unit performed **{song}** at **{venue}**!\n"
+            f"✨ **{synergy_label}**\n\n"
+            + "\n".join(lineup_lines)
+        ),
+        color=0xff6b8b,
+    )
+    embed.add_field(
+        name="💰 COMO earned",
+        value=f"+**{result['payout']:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="🪙 New balance",
+        value=f"**{result['new_balance']:,} COMO**",
+        inline=True,
+    )
+    embed.set_footer(text="⏳ Next unit stage available in 6 hours")
     await ctx.reply(embed=embed)

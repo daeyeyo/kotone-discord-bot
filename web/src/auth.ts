@@ -23,7 +23,9 @@ const nextAuth = isDiscordAuthConfigured
         Discord({
           clientId: discordClientId,
           clientSecret: discordClientSecret,
+          issuer: "https://discord.com",
           authorization: {
+            url: "https://discord.com/api/oauth2/authorize",
             params: {
               scope: "identify",
             },
@@ -35,6 +37,7 @@ const nextAuth = isDiscordAuthConfigured
       },
       pages: {
         signIn: "/login",
+        error: "/login",
       },
       callbacks: {
         jwt({ token, profile }) {

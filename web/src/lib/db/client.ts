@@ -6,6 +6,7 @@ const globalForDb = globalThis as typeof globalThis & {
   __kotoneDb?: DatabaseSync;
   __kotoneDbPath?: string;
   __kotoneHasDisplayNameCol?: boolean;
+  __kotoneHasDustCol?: boolean;
 };
 
 export function resolveDatabasePath(): string {
@@ -13,6 +14,65 @@ export function resolveDatabasePath(): string {
   return path.isAbsolute(configured)
     ? configured
     : path.resolve(process.cwd(), configured);
+}
+
+export function isWebWritesEnabled(): boolean {
+  return process.env.ENABLE_WEB_WRITES?.trim().toLowerCase() === "true";
+}
+
+export class SqliteActionError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "SqliteActionError";
+    this.status = status;
+  }
+}
+
+/**
+ * Execute a short, WAL-safe IMMEDIATE write transaction against the shared DB.
+ * Gated behind `ENABLE_WEB_WRITES=true`.
+ */
+export function withWritableTransaction<T>(fn: (db: DatabaseSync) => T): T {
+  if (!isWebWritesEnabled()) {
+    throw new SqliteActionError(
+      "Interactive web writes are disabled (ENABLE_WEB_WRITES=false).",
+      403
+    );
+  }
+
+  const dbPath = resolveDatabasePath();
+  if (!fs.existsSync(dbPath)) {
+    throw new SqliteActionError(
+      `Shared SQLite database not found at "${dbPath}".`,
+      503
+    );
+  }
+
+  const db = new DatabaseSync(dbPath, {
+    readOnly: false,
+    readBigInts: true,
+    timeout: 10000,
+  });
+
+  try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec("PRAGMA synchronous = NORMAL;");
+    db.exec("BEGIN IMMEDIATE;");
+    const result = fn(db);
+    db.exec("COMMIT;");
+    return result;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK;");
+    } catch {
+      // Ignore rollback errors if transaction was never started or already rolled back.
+    }
+    throw err;
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -35,6 +95,7 @@ export function getReadOnlyDb(): DatabaseSync {
     globalForDb.__kotoneDb = undefined;
     globalForDb.__kotoneDbPath = undefined;
     globalForDb.__kotoneHasDisplayNameCol = undefined;
+    globalForDb.__kotoneHasDustCol = undefined;
   }
 
   if (!fs.existsSync(dbPath)) {
@@ -66,6 +127,24 @@ export function hasUsersDisplayNameColumn(db: DatabaseSync): boolean {
     const exists = columns.some((col) => col.name === "display_name");
     if (exists) {
       globalForDb.__kotoneHasDisplayNameCol = true;
+    }
+    return exists;
+  } catch {
+    return false;
+  }
+}
+
+export function hasUsersDustColumn(db: DatabaseSync): boolean {
+  if (globalForDb.__kotoneHasDustCol) {
+    return true;
+  }
+  try {
+    const columns = db
+      .prepare("PRAGMA table_info(users)")
+      .all() as Array<{ name: string }>;
+    const exists = columns.some((col) => col.name === "dust");
+    if (exists) {
+      globalForDb.__kotoneHasDustCol = true;
     }
     return exists;
   } catch {

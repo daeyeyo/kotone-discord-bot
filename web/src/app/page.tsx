@@ -6,17 +6,24 @@ import {
   Layers,
   ShieldCheck,
   Sparkles,
+  Store,
   Tag,
   Trophy,
   Users,
+  Zap,
 } from "lucide-react";
 import { auth, isDiscordAuthConfigured, signInWithDiscord } from "@/auth";
 import { ERA_ORDER, S_ORDER } from "@/lib/catalog";
+import { isWebWritesEnabled } from "@/lib/db/client";
 import {
   enrichLeaderboardWithDiscord,
   getLeaderboard,
 } from "@/lib/db/leaderboards";
-import { getCommunitySummary, getPlayerProfile } from "@/lib/db/players";
+import {
+  getCommunitySummary,
+  getPlayerProfile,
+  type PlayerProfile,
+} from "@/lib/db/players";
 import {
   formatFallbackDisplayName,
   getStoredDisplayName,
@@ -28,20 +35,10 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const session = await auth();
   const viewerId = session?.user?.id || null;
-  const viewerProfile = viewerId ? getPlayerProfile(viewerId) : null;
-  let viewerDisplayName = viewerProfile
-    ? getStoredDisplayName(viewerProfile.displayName, viewerProfile.username)
-    : null;
-  if (!viewerDisplayName) {
-    viewerDisplayName = session?.user?.name ?? null;
-  }
-  if (!viewerDisplayName && viewerProfile) {
-    const discordViewer = await resolveDiscordUser(viewerProfile.userId);
-    viewerDisplayName =
-      discordViewer?.displayName ??
-      formatFallbackDisplayName(viewerProfile.userId);
-  }
+  const writesEnabled = isWebWritesEnabled();
 
+  let viewerProfile: PlayerProfile | null = null;
+  let viewerDisplayName: string | null = session?.user?.name ?? null;
   let summary = {
     totalPlayers: 0,
     totalCards: 0,
@@ -52,6 +49,21 @@ export default async function HomePage() {
   let dbError: string | null = null;
 
   try {
+    if (viewerId) {
+      viewerProfile = getPlayerProfile(viewerId);
+      const storedName = viewerProfile
+        ? getStoredDisplayName(viewerProfile.displayName, viewerProfile.username)
+        : null;
+      if (storedName) {
+        viewerDisplayName = storedName;
+      } else if (!viewerDisplayName && viewerProfile) {
+        const discordViewer = await resolveDiscordUser(viewerProfile.userId);
+        viewerDisplayName =
+          discordViewer?.displayName ??
+          formatFallbackDisplayName(viewerProfile.userId);
+      }
+    }
+
     summary = getCommunitySummary();
     const globalBoard = getLeaderboard({ kind: "global", viewerId });
     const enrichedBoard = await enrichLeaderboardWithDiscord(
@@ -78,7 +90,8 @@ export default async function HomePage() {
           <div className="max-w-2xl space-y-4">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#ff6b8b]/35 bg-[#ff6b8b]/10 px-3 py-1 text-xs font-semibold text-[#ff9bb0]">
               <Sparkles className="h-3.5 w-3.5" />
-              Kotone Bot Web Companion • Phase 1
+              Kotone Bot Web Companion •{" "}
+              {writesEnabled ? "Phase 2 Interactive" : "Phase 1 Read-Only"}
             </span>
             <h1 className="text-3xl font-black tracking-tight text-white sm:text-5xl">
               Your tripleS Photocard Binder,{" "}
@@ -89,8 +102,9 @@ export default async function HomePage() {
             <p className="text-sm leading-relaxed text-zinc-300 sm:text-base">
               Browse every card in your Discord inventory, inspect training
               skills and animated Legendary previews, track Era completion across
-              all {S_ORDER.length} members and {ERA_ORDER.length} eras, and
-              climb the global leaderboards—synced read-only with{" "}
+              all {S_ORDER.length} members and {ERA_ORDER.length} eras, explore
+              the player marketplace, and climb the global leaderboards—synced
+              with{" "}
               <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-pink-200">
                 kpop_cards.db
               </code>
@@ -132,6 +146,14 @@ export default async function HomePage() {
               )}
 
               <Link
+                href="/market"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10"
+              >
+                <Store className="h-4 w-4 text-emerald-300" />
+                Marketplace
+              </Link>
+
+              <Link
                 href="/leaderboard"
                 className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10"
               >
@@ -149,7 +171,7 @@ export default async function HomePage() {
             </div>
           </div>
 
-          {/* Live Player Snapshot or Phase 1 Safety Card */}
+          {/* Live Player Snapshot or Mode Safety Card */}
           {viewerProfile ? (
             <div className="w-full max-w-sm rounded-2xl border border-[#ff6b8b]/30 bg-black/40 p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#ff9bb0]">
@@ -179,6 +201,20 @@ export default async function HomePage() {
                 View Full Collection & Era Tracker
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
+            </div>
+          ) : writesEnabled ? (
+            <div className="w-full max-w-sm rounded-2xl border border-[#ff6b8b]/30 bg-black/40 p-5">
+              <div className="flex items-center gap-2 text-[#ff9bb0]">
+                <Zap className="h-5 w-5" />
+                <span className="text-sm font-bold">
+                  WAL-Safe Interactive Mode
+                </span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-300">
+                Sign in with Discord to lock cards in your binder, edit your
+                bio, biases, and drop target, and list or buy photocards on the
+                marketplace via short IMMEDIATE SQLite WAL transactions.
+              </p>
             </div>
           ) : (
             <div className="w-full max-w-sm rounded-2xl border border-emerald-500/25 bg-black/40 p-5">
@@ -237,7 +273,10 @@ export default async function HomePage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#10101a]/80 p-5">
+        <Link
+          href="/market"
+          className="rounded-2xl border border-white/10 bg-[#10101a]/80 p-5 transition hover:border-emerald-400/40 hover:bg-[#141422]"
+        >
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
             <Tag className="h-4 w-4 text-emerald-300" />
             Active Market Listings
@@ -245,7 +284,7 @@ export default async function HomePage() {
           <p className="mt-2 text-3xl font-black text-white">
             {summary.totalMarketListings.toLocaleString()}
           </p>
-        </div>
+        </Link>
       </section>
 
       {/* Top Collectors Preview */}

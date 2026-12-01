@@ -159,7 +159,7 @@ async def profile(ctx, user: discord.Member = None, user_id: str = None):
             c.execute("SELECT COUNT(*) FROM cards WHERE owner_id=?", (target_id,))
             card_count = c.fetchone()[0]
             c.execute(
-                "SELECT como, daily_streak, username, display_name FROM users WHERE user_id=?",
+                "SELECT como, daily_streak, username, display_name, COALESCE(dust, 0) FROM users WHERE user_id=?",
                 (target_id,),
             )
             user_row = c.fetchone()
@@ -212,7 +212,8 @@ async def profile(ctx, user: discord.Member = None, user_id: str = None):
             f"📝 **Bio:**\n{bio_text}",
             "",
             "**Info:**",
-            f"💰 **Balance:** {(user_row[0] or 0) if user_row else 0}",
+            f"💰 **Balance:** {(user_row[0] or 0) if user_row else 0:,} COMO",
+            f"✨ **Objekt Dust:** {(user_row[4] or 0) if user_row else 0:,}",
             f"🎴 **Cards:** {card_count}",
             f"🔥 **Streak:** {(user_row[1] or 0) if user_row else 0} days",
             f"🎯 **Target:** {format_target(target) if target else 'None set'}",
@@ -407,8 +408,9 @@ async def cooldown(ctx):
         'weekly': '🗓️ Weekly',
         'drop': '🎴 Drop',
         'spin': '🎰 Spin',
-        'train': 'Train',
-        'perform': 'Perform',
+        'train': '🏋️ Train',
+        'perform': '🎤 Perform',
+        'stage': '🎭 Stage',
         'hunt': '🌲 Hunt',
         'claim': '🙋 Claim',
         'trivia': '🧠 Trivia',
@@ -517,6 +519,7 @@ async def cooldown(ctx):
         "spin": "DM me when my spin cooldown resets.",
         "train": "DM me when my training cooldown resets.",
         "perform": "DM me when my performance cooldown resets.",
+        "stage": "DM me when my stage cooldown resets.",
         "hunt": "DM me when my hunt cooldown resets.",
         "claim": "DM me when I can claim a card again.",
         "trivia": "DM me when I can play trivia again.",
@@ -530,6 +533,7 @@ async def cooldown_reminders(
     spin: bool = None,
     train: bool = None,
     perform: bool = None,
+    stage: bool = None,
     hunt: bool = None,
     claim: bool = None,
     trivia: bool = None,
@@ -543,6 +547,7 @@ async def cooldown_reminders(
         "spin": spin,
         "train": train,
         "perform": perform,
+        "stage": stage,
         "hunt": hunt,
         "claim": claim,
         "trivia": trivia,
@@ -665,7 +670,7 @@ async def help_command(ctx, *, command_name: str = ""):
         return
 
     view = HelpView(ctx)
-    await ctx.reply(embed=view.get_embed(), view=view)
+    view.message = await ctx.reply(embed=view.get_embed(), view=view)
 
 
 @slash_command(name='afk')

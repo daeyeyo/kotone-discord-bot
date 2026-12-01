@@ -9,32 +9,32 @@ from kotone.db import (
 
 
 DROP_BOOSTER_DURATION = 3600
-DROP_BOOSTER_RARITY_MULTIPLIER = 1.5
+DROP_BOOSTER_RARITY_MULTIPLIER = 2.5
 SHOP_ITEMS = {
     "drop_booster": {
         "name": "Drop Luck Booster",
-        "price": 600,
-        "description": "Boosts Rare, Epic, Legendary, and Mythic drop weights for 1 hour.",
+        "price": 500,
+        "description": "Boosts Epic, Legendary, and Mythic drop weights by 2.5x for 1 hour.",
     },
     "drop_reset": {
         "name": "Drop Cooldown Reset",
-        "price": 200,
-        "description": "Reset your active /drop cooldown.",
+        "price": 300,
+        "description": "Reset your active /drop cooldown (and clears any active claim cooldown).",
     },
     "merge_discount": {
         "name": "Merge Discount Token",
-        "price": 1200,
-        "description": "Use for one merge that consumes 9 cards instead of 10.",
+        "price": 500,
+        "description": "Use for one merge that consumes 4 cards instead of 5 and waives the COMO merge fee.",
     },
     "streak_shield": {
         "name": "Streak Shield",
-        "price": 800,
+        "price": 450,
         "description": "Use to protect your streak from one missed day.",
     },
     "extra_drop_slot": {
         "name": "Extra Drop Slot",
-        "price": 400,
-        "description": "Use to add one card to your next /drop.",
+        "price": 250,
+        "description": "Use to add 1 card to your next /drop and allow claiming 2 cards from that drop.",
     },
 }
 SHOP_ITEM_ALIASES = {
@@ -116,7 +116,19 @@ def use_shop_item(user_id, item_key):
                 cooldown_type,
                 now,
             )
-            confirmation = f"Used a **{item['name']}** and reset your drop cooldown"
+            c.execute(
+                "DELETE FROM cooldowns WHERE user_id=? AND cooldown_type='claim'",
+                (user_id,),
+            )
+            schedule_cooldown_reminder(
+                c,
+                user_id,
+                "claim",
+                now,
+            )
+            confirmation = (
+                f"Used a **{item['name']}** and reset your drop and claim cooldowns"
+            )
         elif item_key == "drop_booster":
             c.execute(
                 "SELECT expires_at FROM user_drop_boosters WHERE user_id=?",
@@ -147,14 +159,14 @@ def use_shop_item(user_id, item_key):
             confirmations = {
                 "merge_discount": (
                     "Activated a **Merge Discount Token**. "
-                    "Your next merge can use 9 cards"
+                    "Your next merge can use 4 cards with no COMO fee"
                 ),
                 "streak_shield": (
                     "Activated a **Streak Shield**. It will automatically protect "
                     "your streak after one missed day"
                 ),
                 "extra_drop_slot": (
-                    "Activated an **Extra Drop Slot** for your next `/drop`"
+                    "Activated an **Extra Drop Slot** (+1 card & 2 claims) for your next `/drop`"
                 ),
             }
             confirmation = confirmations[item_key]
